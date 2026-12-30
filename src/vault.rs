@@ -16,18 +16,39 @@ pub fn openssl() -> Command {
         .env_remove("OPENSSL_ENGINES");
     cmd
 }
-fn process(mut cmd: Command, input: &[u8]) -> Result<Vec<u8>> {
+fn process(cmd: Command, input: &[u8]) -> Result<Vec<u8>> {
+    execute(cmd, input, None)
+}
+
+fn execute(mut cmd: Command, input: &[u8], verification: Option<&str>) -> Result<Vec<u8>> {
     let mut child = cmd
         .stdin(Stdio::piped())
         .stderr(Stdio::null())
         .stdout(Stdio::piped())
-        .spawn()?;
+        .spawn()
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => {
+                "OpenSSL not found. Install OpenSSL 3 or newer and check PATH".to_string()
+            }
+            _ => format!("Cannot start OpenSSL: {error}"),
+        })?;
     let mut writer = child.stdin.take().ok_or("missing input pipe")?;
     let output = std::thread::scope(|scope| -> Result<_> {
         let job = scope.spawn(move || writer.write_all(input));
         let output = child.wait_with_output()?;
         let written = job.join().map_err(|_| "OpenSSL input failed")?;
         if !output.status.success() {
+            if let Some(label) = verification {
+                if output.stdout.starts_with(b"Verification failure")
+                    || output.stdout.starts_with(b"Verification Failure")
+                {
+                    return Err(format!(
+                        "{label} signature rejected. Check the trusted key and signed file"
+                    )
+                    .into());
+                }
+                return Err(format!("OpenSSL could not verify the {label} signature. Check the key, signature format and OpenSSL installation").into());
+            }
             return Err("OpenSSL operation failed. Check the key, signature and input file".into());
         }
         written?;
@@ -36,14 +57,14 @@ fn process(mut cmd: Command, input: &[u8]) -> Result<Vec<u8>> {
     Ok(output)
 }
 
-pub fn verify(key: &Path, sig: &Path, data: &[u8]) -> Result<()> {
+pub fn verify(key: &Path, sig: &Path, data: &[u8], label: &str) -> Result<()> {
     bytes(sig, 16384)?;
     let mut cmd = openssl();
     cmd.args(["dgst", "-sha256", "-verify"])
         .arg(key)
         .arg("-signature")
         .arg(sig);
-    process(cmd, data).map_err(|_| "report signature rejected. Check the pinned key and file")?;
+    execute(cmd, data, Some(label))?;
     Ok(())
 }
 
@@ -173,21 +194,33 @@ impl Store {
             if !crate::data::clean(&name) {
                 return Err("invalid workspace filename".into());
             }
-            if e.file_type()?.is_file() {
+            let kind = e.file_type()?;
+            if kind.is_dir()
+                && name.strip_prefix(".stage-").is_some_and(|suffix| {
+                    !suffix.is_empty()
+                        && suffix
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+                })
+            {
+                eprintln!("Warning: skipped uncommitted staging directory {name}. Inspect it separately. It is not included in the checkpoint or restore.");
+                continue;
+            }
+            if kind.is_file() {
                 if name.starts_with("case-") && name.ends_with(".txt") {
                     let case = self.entry(&e.path())?;
                     if case.lines().any(|line| !crate::data::clean(line)) {
                         return Err("invalid case log".into());
                     }
                 } else if !matches!(name.as_str(), "mode" | "key.pem" | "recipient.pem") {
-                    return Err("unrecognised workspace file".into());
+                    return Err(format!("unrecognised workspace file: {name}").into());
                 }
                 paths.push(e.path())
             } else if !e.file_type()?.is_dir()
                 || name.len() != 8
                 || !name.bytes().all(|b| b.is_ascii_digit())
             {
-                return Err("unexpected workspace entry".into());
+                return Err(format!("unexpected workspace entry: {name}").into());
             }
         }
         let mut previous = self.load(0)?;
@@ -226,7 +259,9 @@ impl Store {
                     entry.file_name().to_str(),
                     Some("assets.csv" | "assets.sig" | "reports.csv" | "reports.sig" | "event")
                 ) {
-                    return Err("unexpected file in snapshot".into());
+                    return Err(
+                        format!("unexpected snapshot entry: {}", entry.path().display()).into(),
+                    );
                 }
                 paths.push(entry.path())
             }

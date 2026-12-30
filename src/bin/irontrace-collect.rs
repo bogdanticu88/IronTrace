@@ -1,3 +1,6 @@
+#[macro_use]
+#[path = "../output.rs"]
+mod output;
 use std::{
     fs::OpenOptions,
     io::{Read, Write},

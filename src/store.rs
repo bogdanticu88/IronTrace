@@ -200,8 +200,7 @@ impl Store {
         let text = self.entry(&file)?;
         if !intel {
             if let Some(key) = self.inventory_key()? {
-                crate::vault::verify(&key, &signature, text.as_bytes())
-                    .map_err(|_| "inventory signature missing or invalid")?;
+                crate::vault::verify(&key, &signature, text.as_bytes(), "inventory")?;
             } else if signature.try_exists()? {
                 return Err("set IRONTRACE_INVENTORY_KEY to verify this inventory".into());
             }
@@ -214,6 +213,7 @@ impl Store {
                 &self.0.join("key.pem"),
                 &p.join("reports.sig"),
                 text.as_bytes(),
+                "report",
             )?
         }
         let rows = table(&text, intel)?;

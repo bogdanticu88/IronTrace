@@ -928,3 +928,160 @@ fn conditional_advisory_requires_review() {
         }
     }
 }
+
+#[test]
+fn unknown_firmware_keeps_disagreement_visible() {
+    let lab = Lab::new("disagreement");
+    lab.run(&["demo"]);
+    let input = lab.0.join("asset.csv");
+    fs::write(&input, "id,vendor,product\nR,Aster,Relay 8\n").unwrap();
+    lab.run(&["inventory", input.to_str().unwrap()]);
+    for args in [
+        &["assess"][..],
+        &["assess", "--json"],
+        &["brief"],
+        &["explain", "R"],
+    ] {
+        let out = lab.run(args);
+        assert!(
+            out.contains("CONFLICT") && out.contains("disagree") && out.contains("missing"),
+            "{out}"
+        );
+    }
+    let reports = lab.0.join("claims.csv");
+    fs::write(&reports,"id,subject,title,vendor,product,source,published,claim,version\n1,S,T,Aster,Relay 8,A,2026-01-01,affected,1\n2,S,T,Aster,Relay 8,B,2026-01-01,unaffected,2").unwrap();
+    lab.run(&["import", reports.to_str().unwrap()]);
+    let out = lab.run(&["assess", "--json"]);
+    assert!(out.contains("REVIEW") && !out.contains("CONFLICT"));
+}
+
+#[test]
+fn interrupted_stage_is_outside_committed_history() {
+    let lab = Lab::new("orphan");
+    lab.run(&["demo"]);
+    let baseline = lab.0.join("approved");
+    let base = baseline.to_str().unwrap();
+    lab.run(&["checkpoint", base]);
+    let orphan = lab.0.join("store/.stage-123456");
+    fs::create_dir(&orphan).unwrap();
+    fs::write(orphan.join("assets.csv"), "unfinished").unwrap();
+    for cmd in [&["doctor"][..], &["verify", base]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_irontrace"))
+            .arg("--workspace")
+            .arg(lab.0.join("store"))
+            .args(cmd)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains(".stage-123456"));
+    }
+    let dest = lab.0.join("copy");
+    lab.run(&["restore", dest.to_str().unwrap(), base]);
+    assert!(orphan.exists() && !dest.join(".stage-123456").exists());
+    std::os::unix::fs::symlink(&orphan, lab.0.join("store/.stage-987")).unwrap();
+    assert!(lab.call(&["verify", base], false).contains(".stage-987"));
+    fs::remove_file(lab.0.join("store/.stage-987")).unwrap();
+    fs::create_dir(lab.0.join("store/unexpected")).unwrap();
+    assert!(lab.call(&["doctor"], false).contains("unexpected"));
+}
+
+#[test]
+fn missing_openssl_is_not_a_bad_signature() {
+    let lab = Lab::new("missing-openssl");
+    let key = lab.0.join("test");
+    let public = lab.0.join("public");
+    let sig = lab.0.join("sig");
+    assert!(Command::new("openssl")
+        .args(["genpkey", "-algorithm", "RSA", "-out"])
+        .arg(&key)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(Command::new("openssl")
+        .args(["pkey", "-in"])
+        .arg(&key)
+        .args(["-pubout", "-out"])
+        .arg(&public)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(Command::new("openssl")
+        .args(["dgst", "-sha256", "-sign"])
+        .arg(&key)
+        .arg("-out")
+        .arg(&sig)
+        .arg("examples/reports.csv")
+        .output()
+        .unwrap()
+        .status
+        .success());
+    lab.run(&["init", public.to_str().unwrap()]);
+    let args = ["import", "examples/reports.csv", sig.to_str().unwrap()];
+    let out = Command::new(env!("CARGO_BIN_EXE_irontrace"))
+        .arg("--workspace")
+        .arg(lab.0.join("store"))
+        .env("PATH", &lab.0)
+        .args(args)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("OpenSSL") && err.contains("PATH") && !err.contains("rejected"),
+        "{err}"
+    );
+    lab.run(&args);
+    fs::write(&sig, b"invalid").unwrap();
+    assert!(lab.call(&args, false).contains("report signature"));
+}
+
+#[test]
+fn explanation_distinguishes_excluded_versions() {
+    let lab = Lab::new("exclusion");
+    lab.run(&["demo"]);
+    let out = lab.run(&["explain", "B-17"]);
+    assert!(
+        out.contains("LAB-06")
+            && out.contains("7.1")
+            && out.contains("6.9")
+            && out.contains("Excluded")
+    );
+    assert!(!out.contains("No applicable records"));
+    assert!(lab.run(&["explain", "P-07"]).contains("No product record"));
+}
+
+#[test]
+fn closed_pipe_ends_cleanly() {
+    use std::process::Stdio;
+    let lab = Lab::new("closed");
+    let input = lab.0.join("assets.csv");
+    let mut csv = String::from("id,vendor,product\n");
+    for i in 0..20000 {
+        csv.push_str(&format!("{i},Aster,Relay 8\n"));
+    }
+    fs::write(&input, csv).unwrap();
+    lab.run(&["init"]);
+    lab.run(&["inventory", input.to_str().unwrap()]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_irontrace"))
+        .arg("--workspace")
+        .arg(lab.0.join("store"))
+        .arg("assets")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+}
+
+#[test]
+fn readable_diagnostics() {
+    let lab = Lab::new("diagnostics");
+    let error = lab.call(&["not-a-command"], false);
+    assert!(error.contains("'not-a-command'") && !error.contains("\\'"));
+    let unsafe_arg = lab.call(&["bad\x1b[2J"], false);
+    assert!(!unsafe_arg.contains('\x1b'));
+}

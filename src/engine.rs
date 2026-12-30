@@ -61,6 +61,22 @@ pub fn assess<'a>(assets: &'a [Row], intel: &'a [Row]) -> Result<Vec<Finding<'a>
             let affected = applies("affected");
             let (status, reason) = if affected && applies("unaffected") {
                 ("CONFLICT", "Opposing claims cover this installed version")
+            } else if opposing_scope(&claims) {
+                let reason = if a["version"].is_empty() {
+                    "Sources disagree on the same reported scope. Installed firmware is missing, so applicability is unresolved"
+                } else {
+                    "Sources disagree on the same reported scope. Verify the firmware and configuration before deciding applicability"
+                };
+                ("CONFLICT", reason)
+            } else if claims.iter().any(|(r, _)| &r["claim"] == "affected")
+                && claims.iter().any(|(r, _)| &r["claim"] == "unaffected")
+            {
+                let reason = if a["version"].is_empty() {
+                    "Installed firmware is missing. Affected and unaffected claims have different scopes. Check for disagreement before deciding applicability"
+                } else {
+                    "Affected and unaffected claims have different scopes. Check for possible disagreement where applicability is uncertain"
+                };
+                (if affected { "MATCH" } else { "REVIEW" }, reason)
             } else if affected {
                 (
                     "MATCH",
@@ -122,18 +138,54 @@ pub fn assess<'a>(assets: &'a [Row], intel: &'a [Row]) -> Result<Vec<Finding<'a>
     Ok(findings)
 }
 
+fn opposing_scope(claims: &[(&Row, Scope)]) -> bool {
+    if !claims.iter().any(|(r, _)| &r["claim"] == "unaffected") {
+        return false;
+    }
+    let mut scopes = BTreeMap::new();
+    for (r, _) in claims {
+        let side = match &r["claim"] {
+            "affected" => 1,
+            "unaffected" => 2,
+            _ => continue,
+        };
+        let scope = (
+            key(r),
+            &r["version"],
+            &r["reported_range"],
+            &r["configuration"],
+        );
+        let sides = scopes.entry(scope).or_insert(0);
+        *sides |= side;
+        if *sides == 3 {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn conflicts(records: &[Row]) -> Vec<String> {
     let mut groups = BTreeMap::new();
     for r in records {
         groups
-            .entry((&r["subject"], key(r), &r["version"]))
+            .entry((
+                &r["subject"],
+                key(r),
+                &r["version"],
+                &r["reported_range"],
+                &r["configuration"],
+            ))
             .or_insert_with(BTreeSet::new)
             .insert(&r["claim"]);
     }
     groups
         .into_iter()
         .filter(|(_, c)| c.contains("affected") && c.contains("unaffected"))
-        .map(|((id, (v, p), ver), _)| format!("{id}  {v} {p} {ver}"))
+        .map(|((id, (v, p), ver, range, config), _)| {
+            format!("{id}  {v} {p} {ver} {range} {config}")
+                .trim_end()
+                .to_owned()
+        })
         .collect()
 }
 

@@ -285,7 +285,10 @@ pub fn menu(
                     s.assets.len(),
                     s.reports.len()
                 ),
-                Err(e) => println!("  Cannot load workspace: {}", e.to_string().escape_debug()),
+                Err(e) => println!(
+                    "  Cannot load workspace: {}",
+                    crate::data::diagnostic(&e.to_string())
+                ),
             }
         } else {
             println!(
@@ -402,7 +405,7 @@ pub fn menu(
             println!("\n  {active}IronTrace{reset}    /    {usage}\n")
         }
         if let Err(e) = run(&args) {
-            eprintln!("irontrace: {}", e.to_string().escape_debug())
+            eprintln!("irontrace: {}", crate::data::diagnostic(&e.to_string()))
         } else if usage == "queue" {
             continue;
         }

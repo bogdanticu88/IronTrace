@@ -1,3 +1,8 @@
+#[macro_use]
+mod output;
+macro_rules! print {
+    ($($arg:tt)*) => { crate::output::send(format_args!($($arg)*)) }
+}
 mod batch;
 mod cli;
 mod data;
@@ -20,7 +25,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn main() {
     if let Err(e) = start() {
-        let msg = e.to_string().escape_debug().to_string();
+        let msg = data::diagnostic(&e.to_string());
         eprintln!("irontrace: {msg}");
         std::process::exit(2)
     }
@@ -205,7 +210,7 @@ fn workspace(store: &Store, cmd: &str, a: &[String], json: bool) -> Result<()> {
             for i in 1..=n {
                 println!(
                     "{i:4}   {}",
-                    read(store.path(i).join("event"))?.escape_debug()
+                    data::diagnostic(&read(store.path(i).join("event"))?)
                 )
             }
             if cmd == "doctor" {

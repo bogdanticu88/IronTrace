@@ -91,6 +91,12 @@ Use a fresh destination outside the original workspace. Rekey verifies the new k
 
 Inventory, reports and cases can contain sensitive site information. The HTML handover escapes data as text and blocks active content. HTML, JSON, CSV and terminal output leave the encrypted workspace in plaintext. Keep them on protected storage. Treat CSV fields as untrusted text when importing into spreadsheet software. Quoting alone cannot prevent spreadsheet formula evaluation.
 
+## Interrupted imports
+
+A directory named .stage- followed by letters, digits, underscores or hyphens is uncommitted staging data. Verification names it on stderr and checks only the committed records. Restore leaves it behind. Inspect it separately when the workspace is idle. IronTrace never follows a staging symlink or automatically deletes an abandoned directory. Unknown workspace entries still stop verification.
+
+If OpenSSL cannot start, check PATH and the local installation before investigating signatures. An unavailable verifier does not establish that a signature was invalid. Both cases stop the operation.
+
 ## Before deployment
 
 Exercise the Docker profile, publisher endpoints, key rotation and recovery using the exact build and runtime intended for deployment. Check package provenance and vendor-specific firmware rules. Run an independent security review and a representative accuracy evaluation. No externally protected audit backend, automatic source trust scoring or hardware-backed key store is included. Report security issues privately to the maintainer. Never include a real inventory or credentials in a public issue.

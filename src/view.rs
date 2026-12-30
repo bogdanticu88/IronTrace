@@ -98,8 +98,21 @@ pub fn report(s: &Snapshot, cmd: &str, args: &[String], json: bool) -> Result<()
             &a["owner"]
         );
     }
-    if findings.is_empty() {
-        println!("  No applicable records found. Check product naming and source coverage.")
+    if cmd == "explain" {
+        let asset = &selected[0];
+        let keys = identities(asset);
+        let included: BTreeSet<_> = findings.iter().map(|f| f.subject).collect();
+        for r in s.reports.iter().filter(|r| keys.contains(&key(r))) {
+            if crate::firmware::compare(&asset["version"], &r["version"])
+                == crate::firmware::Scope::Outside
+            {
+                println!("  Excluded {} ({})   Installed version {} is outside reported scope {}   Source: {}",&r["id"],&r["subject"],&asset["version"],&r["version"],&r["source"]);
+            } else if &r["claim"] == "unaffected" && !included.contains(&r["subject"]) {
+                println!("  {} ({})   Source {} reports unaffected for scope {}. Confirm local applicability.",&r["id"],&r["subject"],&r["source"],known(&r["version"]));
+            }
+        }
+    } else if findings.is_empty() {
+        println!("  No findings. Check version exclusions with explain and missing products with coverage.")
     }
     for f in &findings {
         let a = f.asset;
@@ -107,6 +120,11 @@ pub fn report(s: &Snapshot, cmd: &str, args: &[String], json: bool) -> Result<()
             "  {:10} {:15} {:16} {} {}   {}",
             f.status, &a["id"], f.subject, &a["vendor"], &a["product"], &a["site"]
         );
+        if cmd != "explain"
+            && (f.status == "CONFLICT" || f.evidence.iter().any(|r| &r["claim"] == "unaffected"))
+        {
+            println!("  {}", f.reason);
+        }
         match cmd {
             "explain" => details(f),
             "brief" => {

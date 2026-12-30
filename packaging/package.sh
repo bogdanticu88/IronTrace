@@ -15,7 +15,7 @@ trap 'rm -rf "$stage"' EXIT
 root=$stage/$name
 mkdir -p "$root/bin" "$root/examples"
 cp target/release/irontrace target/release/irontrace-collect "$root/bin/"
-cp README.md SECURITY.md TRUST.md COMMANDS.txt "$root/"
+cp README.md SECURITY.md TRUST.md RELEASE.md LICENSE COMMANDS.txt "$root/"
 cp examples/assets.csv examples/reports.csv examples/minimal.csv examples/expected.csv examples/ics.json examples/single.json examples/advisory.json "$root/examples/"
 "$root/bin/irontrace" --workspace "$stage/demo" demo >/dev/null
 "$root/bin/irontrace" --workspace "$stage/demo" handover "$root/examples/shift.html" >/dev/null
@@ -35,7 +35,7 @@ if [ "$platform" = macOS ]; then
         codesign --verify --strict "$binary"
     done
 fi
-shasum -a 256 bin/* Start.command README.md SECURITY.md TRUST.md COMMANDS.txt examples/* > SHA256SUMS
+shasum -a 256 bin/* Start.command README.md SECURITY.md TRUST.md RELEASE.md LICENSE COMMANDS.txt examples/* > SHA256SUMS
 cd ..
 zip -Xqr "$stage/release.zip" "$name"
 mkdir test

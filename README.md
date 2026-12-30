@@ -2,9 +2,9 @@
 
 IronTrace compares an OT inventory with security advisories. It shows which assets need review, when sources disagree and what changed between imports. The Rust CLI runs offline. A separate collector downloads public intelligence.
 
-**1.5.0** is the offline analyst CLI for macOS and Linux. It uses supplied inventory and advisory files. It does not discover equipment, monitor network traffic or issue device commands.
+**1.5.1** is the offline analyst CLI for macOS and Linux. It uses supplied inventory and advisory files. It does not discover equipment, monitor network traffic or issue device commands.
 
-[Command inventory](COMMANDS.txt) · [Controlled deployment](TRUST.md) · [Security and recovery](SECURITY.md)
+[MIT licence](LICENSE) · [Release notes](RELEASE.md) · [Command inventory](COMMANDS.txt) · [Controlled deployment](TRUST.md) · [Security and recovery](SECURITY.md)
 
 Start with fictional data. For sensitive work, qualify the build on your target host and use the controlled deployment procedure. Plain local workspaces are unencrypted.
 
@@ -74,9 +74,11 @@ Use UTF-8 CSV with a header. Quote fields containing commas. Double embedded quo
 
 | Result | Meaning | Next check |
 | --- | --- | --- |
-| CONFLICT | Opposing claims cover the installed version | Reconcile original reports with the equipment owner |
+| CONFLICT | Opposing claims cover the installed version or share a reported scope | Reconcile original reports with the equipment owner |
 | MATCH | An affected claim covers the installed version | Verify model, maintenance records and advisory conditions |
 | REVIEW | Product identity matches but applicability needs checking | Confirm firmware and missing conditions |
+
+A conflict can exist even when installed firmware is unknown. The reason distinguishes disagreement about the same scope from confirmed overlap at an installed version. Claims for different releases alone do not prove a conflict. Run `irontrace explain B-17` in the demo to see why firmware 7.1 excludes the claim for 6.9.
 
 The queue orders conflicts, matches and reviews, then essential and high criticality, then external exposure. These are review priorities. No match establishes compromise or safety. An unaffected claim by itself creates no finding. Coverage counts product overlaps. The conflicts command compares identical declared scopes. Assess can also detect distinct overlapping intervals at an installed version.
 

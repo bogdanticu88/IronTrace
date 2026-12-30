@@ -12,9 +12,24 @@ impl Index<&str> for Row {
     }
 }
 
+fn unsafe_character(c: char) -> bool {
+    c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+}
+
 pub fn clean(s: &str) -> bool {
-    !s.chars()
-        .any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+    !s.chars().any(unsafe_character)
+}
+
+pub fn diagnostic(text: &str) -> String {
+    let mut result = String::new();
+    for c in text.chars() {
+        if !unsafe_character(c) {
+            result.push(c);
+        } else {
+            result.extend(c.escape_debug());
+        }
+    }
+    result
 }
 
 pub fn parse(input: &str, required: &[&str]) -> Result<Vec<Row>> {
