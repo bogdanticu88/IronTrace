@@ -1,0 +1,17 @@
+name: Check publisher feeds
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  public-feeds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: cargo build --locked --offline --release
+      - run: docker build -f packaging/parser.Dockerfile -t irontrace-parser:1 packaging
+      - run: python3 packaging/feeds.py target/release/irontrace
+        env:
+          IRONTRACE_PARSER: isolated

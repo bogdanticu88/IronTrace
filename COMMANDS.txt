@@ -1,4 +1,4 @@
-irontrace   /   OT intelligence     1.5.0-alpha.2
+irontrace   /   OT intelligence     1.5.0-rc.1
 
   Start
     demo                            Create a fictional five-sector workspace
@@ -11,15 +11,18 @@ irontrace   /   OT intelligence     1.5.0-alpha.2
     kev KEV.csv OUTPUT.csv          Convert a CISA KEV export for review
     assets [FILTER ...]             List equipment by site, sector or other fields
   Review
+    validate EXPECTED.csv           Compare all findings with reviewed outcomes
     assess [FILTER ...]             Prioritise candidate matches
     explain ASSET                   Show evidence and missing details
     coverage                        List records needing inventory or source review
     brief [FILTER ...]              Prepare an operator handover
+    queue                           Browse findings, evidence and owner details
   Feeds
     csaf OUT.csv FILE.json          Convert CSAF product claims
     combine OUT.csv A.csv B.csv     Merge report sets with unique IDs
     catalog ICS.json OUT.csv        Index ATT&CK for ICS
     lookup INDEX.csv TERM           Find actors, malware or campaigns
+    prepare INPUT_DIR OUTPUT_DIR    Validate and consolidate a feed delivery
   Research
     query [FILTER ...]              Search report fields
     evidence SUBJECT                Group reports by declared origin
@@ -40,6 +43,9 @@ irontrace   /   OT intelligence     1.5.0-alpha.2
     vault CERT.pem [PUBLIC.pem]     Encrypt new workspace data
     checkpoint FILE                 Write external SHA-256 manifest
     verify FILE                     Compare workspace to a trusted manifest
+  Recovery
+    restore NEW_DIR CHECKPOINT      Copy and verify a workspace
+    rekey NEW_DIR CHECKPOINT CERT   Migrate to a new vault key
   System
     doctor                          Check stored files and pinned signatures
     help [COMMAND]                  Show commands and examples
@@ -49,4 +55,5 @@ irontrace   /   OT intelligence     1.5.0-alpha.2
   Workspace    irontrace --workspace DIR COMMAND    (default .irontrace)
   Filters      site=North  'product~relay'  'published>=2026-01-01'
   JSON         append --json to assess, assets, query or replay
-  Collection   irontrace-collect [kev|ics|ssa-NNNNNN] OUTPUT    (separate network tool)
+  Collection   irontrace-collect [kev|ics|ssa-NNNNNN] OUTPUT
+               irontrace-collect sync NEW_DIR kev ics ssa-104023

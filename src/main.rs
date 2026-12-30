@@ -1,3 +1,4 @@
+mod batch;
 mod cli;
 mod data;
 mod engine;
@@ -5,7 +6,10 @@ mod feeds;
 mod firmware;
 mod history;
 mod isolation;
+mod queue;
+mod recovery;
 mod store;
+mod validate;
 mod vault;
 mod view;
 use std::{env, io::IsTerminal, path::PathBuf};
@@ -43,7 +47,14 @@ fn run(store: &Store, args: &[String]) -> Result<()> {
     let _guard = if store.0.exists()
         && matches!(
             cmd.as_str(),
-            "case" | "inventory" | "import" | "doctor" | "checkpoint" | "verify"
+            "case"
+                | "inventory"
+                | "import"
+                | "doctor"
+                | "checkpoint"
+                | "verify"
+                | "restore"
+                | "rekey"
         ) {
         let path = store.0.join("mode");
         if !path.symlink_metadata()?.is_file() {
@@ -72,6 +83,8 @@ fn run(store: &Store, args: &[String]) -> Result<()> {
             store.init_vault(&a[0], a.get(1).map(String::as_str))?;
             println!("Encrypted workspace ready. Keep the key and backups separately.")
         }
+        "restore" if a.len() == 2 => store.recover(a[0].as_ref(), a[1].as_ref(), None)?,
+        "rekey" if a.len() == 3 => store.recover(a[0].as_ref(), a[1].as_ref(), Some(&a[2]))?,
         "checkpoint" if a.len() == 1 => {
             let file = std::path::Path::new(&a[0]);
             let parent = file
@@ -112,6 +125,7 @@ fn run(store: &Store, args: &[String]) -> Result<()> {
             store.save(None, Some(reports), None, "demo update")?;
             println!("Fictional data only. Try 'irontrace assess', 'irontrace explain R-11' and 'irontrace diff'.")
         }
+        "prepare" if a.len() == 2 => batch::prepare(a[0].as_ref(), a[1].as_ref())?,
         "csaf" if a.len() >= 2 => feeds::csaf(&a[1..], &a[0])?,
         "combine" if a.len() >= 3 => feeds::combine(&a[1..], &a[0])?,
         "catalog" if a.len() == 2 => feeds::catalog(&a[0], &a[1])?,
@@ -170,16 +184,24 @@ fn workspace(store: &Store, cmd: &str, a: &[String], json: bool) -> Result<()> {
         "diff" => return Err("use 'diff FROM TO' with two stored snapshots".into()),
         "history" | "doctor" if a.is_empty() => {
             for i in 1..=n {
-                if cmd == "doctor" {
-                    store.load(i)?;
-                }
                 println!(
                     "{i:4}   {}",
                     read(store.path(i).join("event"))?.escape_debug()
                 )
             }
             if cmd == "doctor" {
-                println!("Read {n} snapshots. Mode: {}. Only signed mode authenticates reports. OS isolation is not checked.",store.mode()?)
+                let manifest = store.checkpoint()?;
+                println!(
+                    "Checked {n} snapshots and {} files. Mode: {}.",
+                    manifest.lines().count(),
+                    store.mode()?
+                );
+                println!(
+                    "Report signatures: {}   Payload encryption: {}",
+                    if store.signed()? { "required" } else { "off" },
+                    if store.encrypted()? { "on" } else { "off" }
+                );
+                println!("OS isolation and external checkpoint trust are not checked.");
             }
         }
         "timeline" if a.len() == 1 => history::timeline(store, n, &a[0])?,
@@ -202,6 +224,8 @@ fn inspect(store: &Store, s: &Snapshot, cmd: &str, a: &[String], json: bool) -> 
             s.assets.len(),
             s.reports.len()
         ),
+        "validate" if a.len() == 1 => validate::check(s, &read(&a[0])?)?,
+        "queue" if a.is_empty() => queue::browse(s)?,
         "assess" | "brief" => view::report(s, cmd, a, json)?,
         "explain" if a.len() == 1 => view::report(s, cmd, a, json)?,
         "freshness" if a.len() <= 2 => history::freshness(&s.reports, a)?,
@@ -253,7 +277,7 @@ fn case(store: &Store, s: &Snapshot, a: &[String]) -> Result<()> {
         "new" if a.len() == 2 => {
             return create(
                 p,
-                &store.encode(format!("{}  opened {name}\\n", now()).as_bytes())?,
+                &store.encode(format!("{}  opened {name}\n", now()).as_bytes())?,
             )
         }
         "show" if a.len() == 2 => {
@@ -272,7 +296,7 @@ fn case(store: &Store, s: &Snapshot, a: &[String]) -> Result<()> {
         _ => return Err("see 'irontrace help case'".into()),
     };
     text.push_str(&format!(
-        "{}  snapshot {}  {}  {}\\n",
+        "{}  snapshot {}  {}  {}\n",
         now(),
         s.n,
         a[0],

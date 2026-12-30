@@ -102,29 +102,7 @@ pub fn report(s: &Snapshot, cmd: &str, args: &[String], json: bool) -> Result<()
             f.status, &a["id"], f.subject, &a["vendor"], &a["product"], &a["site"]
         );
         match cmd {
-            "explain" => {
-                println!("  {}", f.reason);
-                if !a["alias_product"].is_empty() {
-                    println!(
-                        "  Declared alternative: {} {}",
-                        &a["alias_vendor"], &a["alias_product"]
-                    );
-                }
-                for r in &f.evidence {
-                    println!(
-                        "    {}  {}  {}  {}  {} {}  version {}\n    {}\n    {}",
-                        &r["id"],
-                        &r["published"],
-                        &r["source"],
-                        &r["claim"],
-                        &r["vendor"],
-                        &r["product"],
-                        known(&r["version"]),
-                        &r["title"],
-                        &r["summary"]
-                    )
-                }
-            }
+            "explain" => details(f),
             "brief" => {
                 println!(
                     "  Process: {}   Owner: {}   Exposure: {}",
@@ -138,14 +116,14 @@ pub fn report(s: &Snapshot, cmd: &str, args: &[String], json: bool) -> Result<()
                     _ => "Confirm the installed version and affected range with the vendor.",
                 };
                 println!("  {action}");
-                println!(
-                    "  Evidence: {}\n",
-                    f.evidence
-                        .iter()
-                        .map(|r| &r["id"])
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
+                for r in &f.evidence {
+                    println!(
+                        "  Evidence: {}   {}   {}   {}",
+                        &r["source"], &r["published"], &r["claim"], &r["id"]
+                    );
+                    conditions(r);
+                }
+                println!();
             }
             _ => (),
         }
@@ -158,7 +136,7 @@ pub fn report(s: &Snapshot, cmd: &str, args: &[String], json: bool) -> Result<()
     }
     Ok(())
 }
-fn known(s: &str) -> &str {
+pub fn known(s: &str) -> &str {
     if s.is_empty() {
         "unknown"
     } else {
@@ -237,4 +215,42 @@ pub fn diff(a: &Snapshot, b: &Snapshot) {
         }
     }
     println!("Compared snapshots {} and {}", a.n, b.n)
+}
+
+fn conditions(r: &Row) {
+    for (field, label) in [
+        ("configuration", "Configuration"),
+        ("reported_range", "Vendor range"),
+        ("publisher_status", "Vendor status"),
+    ] {
+        if !r[field].is_empty() {
+            println!("    {label}: {}", &r[field]);
+        }
+    }
+}
+pub fn details(f: &Finding) {
+    let a = f.asset;
+
+    println!("  {}", f.reason);
+    if !a["alias_product"].is_empty() {
+        println!(
+            "  Declared alternative: {} {}",
+            &a["alias_vendor"], &a["alias_product"]
+        );
+    }
+    for r in &f.evidence {
+        println!(
+            "    {}  {}  {}  {}  {} {}  version {}\n    {}\n    {}",
+            &r["id"],
+            &r["published"],
+            &r["source"],
+            &r["claim"],
+            &r["vendor"],
+            &r["product"],
+            known(&r["version"]),
+            &r["title"],
+            &r["summary"]
+        );
+        conditions(r);
+    }
 }

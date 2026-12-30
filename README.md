@@ -2,7 +2,7 @@
 
 IronTrace compares an OT inventory with security advisories. It shows which assets need review, when sources disagree and what changed between imports. The Rust CLI runs offline. A separate collector downloads public intelligence.
 
-**1.5.0-alpha.2** is an evaluation build. Use test data on a trusted workstation. Read [Security and deployment](SECURITY.md) before considering sensitive data.
+**1.5.0-rc.1** is a release candidate for macOS and Linux. Use test data on a trusted workstation. Read [Security and deployment](SECURITY.md) before considering sensitive data.
 
 ## Try it in a minute
 
@@ -23,6 +23,8 @@ Start in a directory with no existing .irontrace workspace.
     irontrace evidence SIM-100
     irontrace changes 1 2
     irontrace replay 1
+    irontrace queue
+    irontrace validate examples/expected.csv
 
 In the first snapshot two publications link to the same original bulletin. A second lab disputes that bulletin in snapshot 2. Relay R-11 moves from MATCH to CONFLICT. All example sites, products and claims are fictional.
 
@@ -67,6 +69,16 @@ Use UTF-8 CSV with a header. Quote fields containing commas. Double embedded quo
 
 The queue orders conflicts, matches and reviews, then essential and high criticality, then external exposure. These are review priorities. No match establishes compromise or safety. An unaffected claim by itself creates no finding. Coverage counts product overlaps. The conflicts command compares identical declared scopes. Assess can also detect distinct overlapping intervals at an installed version.
 
+## Review and acceptance
+
+Run `irontrace queue`. Search with `/relay`, select a row by number and press Return to go back. Use `n` and `p` to change pages, `/` to clear the filter and `q` to exit. Open `irontrace menu` to search the command list and enter arguments one at a time.
+
+Before using a new mapping or release, have an engineer label a representative inventory against the same report set. Use the format in examples/expected.csv. Include each asset at least once and every expected finding. Record NONE for a pair that should produce no finding. NONE says nothing about the safety of that asset. Include missing versions, similar product names and conflicting advisories.
+
+    irontrace validate expected.csv
+
+The command prints missing, changed and unexpected results. It returns 2 if anything differs, a label is duplicated, an asset is omitted or a reference is unknown. The example applies to snapshot 2 of the demo. Keep site-specific labels outside this repository.
+
 ## Investigate
 
     irontrace assets sector=Power OR sector=Buildings
@@ -94,7 +106,22 @@ Run the collector on a connected workstation with curl. It accepts a fixed feed 
     irontrace catalog examples/ics.json index.csv
     irontrace lookup index.csv Night
 
-For real feeds, choose fresh output names. Commands refuse to overwrite existing outputs.
+For a complete delivery, run the first command on the collection host. Move the raw directory through the approved transfer process. Run prepare in the review environment. It accepts a dedicated directory of up to 256 regular files, 64 MiB total, with a 16 MiB limit per input and for the combined report set. Reserve ics.json for the ATT&CK catalogue. Other JSON files must be supported CSAF documents.
+
+    irontrace-collect sync raw kev ics ssa-104023
+    irontrace prepare raw review
+    (cd raw && shasum -a 256 -c ../review/sources.sha256)
+    irontrace lookup review/catalog.csv S1045
+
+Each report carries the SHA-256 digest of its original input. The manifest checks the bytes received and cannot authenticate the publisher. Review the normalised records, including configuration and range restrictions, before signing or importing. For an unsigned local test workspace with an inventory already loaded, run the following.
+
+    irontrace import review/reports.csv
+    irontrace changes
+    irontrace queue
+
+Import replaces the previous report set. Include all retained advisories in each delivery. Both sync and prepare require a new destination. A failed batch leaves the previous delivery in place.
+
+For individual feeds, choose fresh output names. Commands refuse to overwrite existing outputs.
 
     irontrace-collect kev kev.csv
     irontrace kev kev.csv review.csv
@@ -117,3 +144,8 @@ The [Siemens ProductCERT](https://cert-portal.siemens.com/productcert/csaf/provi
     python3 packaging/benchmark.py target/release/irontrace
 
 The core has no third-party Rust dependencies. Tests require jq and OpenSSL 3 or newer on PATH. The benchmark uses Python 3 for measurement only. The CLI returns 0 on success and 2 for handled errors. Test the actual binary, OS and approved data formats before deployment.
+
+
+Run `sh packaging/package.sh target/packages` to build a native ZIP, unpack it, verify checksums and test the launcher against the demo. It requires zip, unzip and shasum. Packages are unsigned.
+
+For a connected test host with the isolated parser image installed, run `IRONTRACE_PARSER=isolated python3 packaging/feeds.py target/release/irontrace`. The manual Check publisher feeds workflow runs the same check. Append a directory containing kev.csv, ics.json and ssa-104023.json to use local copies instead. The test checks source digests, advisory counts, catalogue links and the expected review outcome on a fictional asset. Investigate publisher revisions if the expected scope changes.

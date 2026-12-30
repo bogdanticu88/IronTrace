@@ -88,7 +88,7 @@ impl Store {
         )?;
         let prepare = || -> Result<()> {
             create(staging.0.join("recipient.pem"), cert.as_bytes())?;
-            if staging.decode(staging.encode(b"IronTrace")?)? != "IronTrace" {
+            if staging.decode_with(staging.encode(b"IronTrace")?, "IRONTRACE_KEY")? != "IronTrace" {
                 return Err("vault round trip failed".into());
             }
             if self.0.try_exists()? {
@@ -126,10 +126,10 @@ impl Store {
         ]);
         process(cmd, input)
     }
-    fn decode(&self, input: Vec<u8>) -> Result<String> {
+    pub fn decode_with(&self, input: Vec<u8>, variable: &str) -> Result<String> {
         let decoded = if self.encrypted()? {
-            let path = std::env::var_os("IRONTRACE_KEY")
-                .ok_or("set IRONTRACE_KEY to the external private key path")?;
+            let path = std::env::var_os(variable)
+                .ok_or_else(|| format!("set {variable} to the external private key path"))?;
             let key = fs::canonicalize(path)?;
             if key.starts_with(fs::canonicalize(&self.0)?) || !key.is_file() {
                 return Err("store the private key outside this workspace".into());
@@ -157,7 +157,7 @@ impl Store {
         Ok(String::from_utf8(decoded)?)
     }
     pub fn entry(&self, path: &Path) -> Result<String> {
-        self.decode(bytes(path, 17_000_000)?)
+        self.decode_with(bytes(path, 17_000_000)?, "IRONTRACE_KEY")
     }
     pub fn checkpoint(&self) -> Result<String> {
         let mut manifest = String::new();
@@ -173,6 +173,14 @@ impl Store {
                 return Err("invalid workspace filename".into());
             }
             if e.file_type()?.is_file() {
+                if name.starts_with("case-") && name.ends_with(".txt") {
+                    let case = self.entry(&e.path())?;
+                    if case.lines().any(|line| !crate::data::clean(line)) {
+                        return Err("invalid case log".into());
+                    }
+                } else if !matches!(name.as_str(), "mode" | "key.pem" | "recipient.pem") {
+                    return Err("unrecognised workspace file".into());
+                }
                 paths.push(e.path())
             } else if !e.file_type()?.is_dir()
                 || name.len() != 8
@@ -184,7 +192,14 @@ impl Store {
         for i in 1..=n {
             self.load(i)?;
             for e in fs::read_dir(self.path(i))? {
-                paths.push(e?.path())
+                let entry = e?;
+                if !matches!(
+                    entry.file_name().to_str(),
+                    Some("assets.csv" | "reports.csv" | "reports.sig" | "event")
+                ) {
+                    return Err("unexpected file in snapshot".into());
+                }
+                paths.push(entry.path())
             }
         }
         paths.sort();
@@ -198,6 +213,9 @@ impl Store {
                 digest(&bytes(&p, 17_000_000)?)?,
                 relative
             ))
+        }
+        if manifest.len() > 16_777_216 {
+            return Err("checkpoint exceeds 16 MiB".into());
         }
         Ok(manifest)
     }

@@ -21,3 +21,17 @@ jobs:
       - run: cargo test --locked --offline --test workflow csaf_and_kev
         env:
           IRONTRACE_PARSER: isolated
+      - run: cargo test --locked --offline --test workflow collect_and_prepare
+        env:
+          IRONTRACE_PARSER: isolated
+      - run: sh packaging/package.sh target/packages
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+      - run: cargo test --locked --offline --release
+      - run: sh packaging/package.sh target/packages

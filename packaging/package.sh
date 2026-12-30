@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+umask 077
+cd "$(dirname "$0")/.."
+cargo build --locked --offline --release
+version=$(awk -F '"' '/^version =/ {print $2; exit}' Cargo.toml)
+platform=$(uname -s)
+if [ "$platform" = Darwin ]; then platform=macOS; fi
+name=IronTrace-$version-$platform-$(uname -m)
+mkdir -p "$1"
+out=$(cd "$1" && pwd)/$name.zip
+if [ -e "$out" ]; then echo "Archive already exists" >&2; exit 1; fi
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+root=$stage/$name
+mkdir -p "$root/bin" "$root/examples"
+cp target/release/irontrace target/release/irontrace-collect "$root/bin/"
+cp README.md SECURITY.md COMMANDS.txt "$root/"
+cp examples/assets.csv examples/reports.csv examples/minimal.csv examples/expected.csv examples/ics.json examples/single.json examples/advisory.json "$root/examples/"
+cd "$root"
+cat > Start.command <<'START'
+#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+export PATH="$PWD/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+exec "$PWD/bin/irontrace" menu
+START
+chmod 700 Start.command bin/*
+shasum -a 256 bin/* Start.command README.md SECURITY.md COMMANDS.txt examples/* > SHA256SUMS
+cd ..
+zip -Xqr "$stage/release.zip" "$name"
+mkdir test
+cd test
+unzip -q ../release.zip
+cd "$name"
+shasum -a 256 -c SHA256SUMS
+printf 'demo\nq\n' | ./Start.command >/dev/null
+bin/irontrace validate examples/expected.csv
+bin/irontrace changes
+cp "$stage/release.zip" "$out"
+shasum -a 256 "$out"

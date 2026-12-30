@@ -35,6 +35,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (
         "Review",
+        "validate EXPECTED.csv",
+        "Compare all findings with reviewed outcomes",
+    ),
+    (
+        "Review",
         "assess [FILTER ...]",
         "Prioritise candidate matches",
     ),
@@ -54,6 +59,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Prepare an operator handover",
     ),
     (
+        "Review",
+        "queue",
+        "Browse findings, evidence and owner details",
+    ),
+    (
         "Feeds",
         "csaf OUT.csv FILE.json",
         "Convert CSAF product claims",
@@ -68,6 +78,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Feeds",
         "lookup INDEX.csv TERM",
         "Find actors, malware or campaigns",
+    ),
+    (
+        "Feeds",
+        "prepare INPUT_DIR OUTPUT_DIR",
+        "Validate and consolidate a feed delivery",
     ),
     ("Research", "query [FILTER ...]", "Search report fields"),
     (
@@ -134,6 +149,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Compare workspace to a trusted manifest",
     ),
     (
+        "Recovery",
+        "restore NEW_DIR CHECKPOINT",
+        "Copy and verify a workspace",
+    ),
+    (
+        "Recovery",
+        "rekey NEW_DIR CHECKPOINT CERT",
+        "Migrate to a new vault key",
+    ),
+    (
         "System",
         "doctor",
         "Check stored files and pinned signatures",
@@ -165,7 +190,8 @@ pub fn help(topic: Option<&str>) -> Result<()> {
   Workspace    irontrace --workspace DIR COMMAND    (default .irontrace)
   Filters      site=North  'product~relay'  'published>=2026-01-01'
   JSON         append --json to assess, assets, query or replay
-  Collection   irontrace-collect [kev|ics|ssa-NNNNNN] OUTPUT    (separate network tool)"
+  Collection   irontrace-collect [kev|ics|ssa-NNNNNN] OUTPUT
+               irontrace-collect sync NEW_DIR kev ics ssa-104023"
     );
     let hint = match topic {
         Some("inventory" | "assets") => concat!(
@@ -191,6 +217,11 @@ pub fn help(topic: Option<&str>) -> Result<()> {
             "  Set IRONTRACE_KEY to the path of a separate RSA private key.\n",
             "  Provide its matching X.509 certificate and optionally a report verification key."
         ),
+        Some("validate") => "  CSV fields: id,subject,status. Include every asset and finding. Use NONE for no finding.",
+        Some("prepare") => "  Use a dedicated folder of KEV or report CSVs, CSAF JSON and optional ics.json.",
+        Some("queue") => "  /text filters the list. Enter a row number for evidence, q to return.",
+        Some("restore") => "  irontrace --workspace BACKUP restore NEW_DIR TRUSTED.sha256",
+        Some("rekey") => "  Set IRONTRACE_KEY for the original vault and IRONTRACE_NEW_KEY for the new certificate.",
         Some("lookup") => "  Example     irontrace lookup index.csv malware",
         Some("freshness") => "  Example     irontrace freshness 90 2026-01-31",
         Some("case") => {
@@ -336,6 +367,8 @@ pub fn menu(
         }
         if let Err(e) = run(&args) {
             eprintln!("irontrace: {}", e.to_string().escape_debug())
+        } else if usage == "queue" {
+            continue;
         }
         if ask("Return to continue · q to quit")?.is_none_or(|v| v == "q") {
             break;
@@ -343,7 +376,7 @@ pub fn menu(
     }
     Ok(())
 }
-fn ask(label: &str) -> Result<Option<String>> {
+pub fn ask(label: &str) -> Result<Option<String>> {
     print!("\n  {label}  › ");
     io::stdout().flush()?;
     let mut s = String::new();

@@ -1,6 +1,6 @@
 # Security and deployment
 
-This evaluation build is intended for a trusted analyst workstation and fictional or public inputs. Keep it off control networks. The application does not contact field devices. The CLI and collector are separate executables. Running both as one user does not enforce separation.
+This release candidate is intended for a trusted analyst workstation and fictional or public inputs. Keep it off control networks. The application does not contact field devices. The CLI and collector are separate executables. Running both as one user does not enforce separation.
 
 ## Recommended boundaries
 
@@ -49,6 +49,26 @@ These commands use the default workspace unless --workspace DIR precedes the com
 
 Back up the full workspace while idle. Restore to a new owner-only directory, validate against a separately retained checkpoint and run doctor. Case files and snapshots are local. File locks coordinate CLI writers, not hostile local processes. Doctor checks snapshot readability and report signatures where configured. It does not certify key ownership, source freshness or system isolation.
 
-## Release gates still open
+### Restore an idle backup
 
-Test the Docker profile, live publisher endpoints, key rotation and recovery, unsupported firmware schemes, multi-platform packaging and dependency provenance in the target environment. Run an independent security review and a representative accuracy evaluation. No externally protected audit backend, automatic source trust scoring or hardware-backed key store is included. Report security issues privately to the maintainer. Never include a real inventory or credentials in a public issue.
+    irontrace --workspace backup restore recovered /protected/baseline.sha256
+    irontrace --workspace recovered verify /protected/baseline.sha256
+    irontrace --workspace recovered doctor
+
+Use a writable backup copy because recovery takes a writer lock. For encrypted data, set IRONTRACE_KEY to the original key path. Recovery checks the external manifest before copying and checks the new copy again before publishing the directory. A checkpoint alone cannot reconstruct missing files.
+
+### Rotate a recipient key
+
+    export IRONTRACE_KEY=/protected/old.key
+    export IRONTRACE_NEW_KEY=/protected/new.key
+    irontrace --workspace backup rekey rotated /protected/baseline.sha256 new.pem
+    export IRONTRACE_KEY="$IRONTRACE_NEW_KEY"
+    unset IRONTRACE_NEW_KEY
+    irontrace --workspace rotated doctor
+    irontrace --workspace rotated checkpoint /protected/rotated.sha256
+
+Use a fresh destination outside the original workspace. Rekey verifies the new key against the certificate, re-encrypts inventory, reports and cases, and checks each decrypted result. It also supports migration from plaintext. Retain the old key until all required backups are migrated and checked. Old copies remain readable with their original keys. If a process is killed, inspect any leftover staging directories in the destination parent as sensitive data.
+
+## Before deployment
+
+Exercise the Docker profile, publisher endpoints, key rotation and recovery using the exact build and runtime intended for deployment. Check package provenance and vendor-specific firmware rules. Run an independent security review and a representative accuracy evaluation. No externally protected audit backend, automatic source trust scoring or hardware-backed key store is included. Report security issues privately to the maintainer. Never include a real inventory or credentials in a public issue.

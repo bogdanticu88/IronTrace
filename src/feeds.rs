@@ -39,10 +39,15 @@ fn convert(filter: &str, input: String) -> Result<String> {
     Ok(output)
 }
 
+const ADVISORY_HEADER:&str="id,subject,title,vendor,product,version,source,origin,published,claim,summary,configuration,reported_range,publisher_status\n";
+pub fn advisory(raw: String) -> Result<String> {
+    let mut csv = ADVISORY_HEADER.to_owned();
+    csv.push_str(&convert(CSAF, raw)?);
+    Ok(csv)
+}
+
 pub fn csaf(files: &[String], dest: &str) -> Result<()> {
-    let mut csv = String::from(
-        "id,subject,title,vendor,product,version,source,origin,published,claim,summary\n",
-    );
+    let mut csv = ADVISORY_HEADER.to_owned();
     for file in files {
         csv.push_str(&convert(CSAF, read(file)?)?);
         if csv.len() > 16_777_216 {
@@ -100,11 +105,20 @@ pub fn combine(files: &[String], dest: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn catalog(file: &str, dest: &str) -> Result<()> {
+pub fn index(raw: String) -> Result<String> {
     let csv = format!(
         "id,kind,name,aliases,modified,relation,target,related,summary\n{}",
-        convert(ICS, read(file)?)?
+        convert(ICS, raw)?
     );
+    if csv.len() > 16_777_216 {
+        return Err("catalog exceeds 16 MiB".into());
+    }
+    catalog_rows(&csv)?;
+    Ok(csv)
+}
+
+pub fn catalog(file: &str, dest: &str) -> Result<()> {
+    let csv = index(read(file)?)?;
     let rows = catalog_rows(&csv)?;
     create(dest, csv.as_bytes())?;
     println!("{} ICS objects and relationships", rows.len());

@@ -254,6 +254,7 @@ fn vault_round_trip() {
     let run = |key: &str, args: &[&str], ok: bool| {
         let o = Command::new(env!("CARGO_BIN_EXE_irontrace"))
             .env("IRONTRACE_KEY", lab.0.join(key))
+            .env("IRONTRACE_NEW_KEY", lab.0.join("two"))
             .arg("--workspace")
             .arg(&root)
             .args(args)
@@ -286,6 +287,39 @@ fn vault_round_trip() {
     ] {
         assert!(!String::from_utf8_lossy(&fs::read(root.join(file)).unwrap()).contains(needle))
     }
+    let base = lab.0.join("baseline");
+    let copy = lab.0.join("rotated");
+    let dest = copy.to_str().unwrap();
+    let checkpoint = base.to_str().unwrap();
+    run("one", &["checkpoint", checkpoint], true);
+    for (cert, ok) in [("one.pem", false), ("two.pem", true)] {
+        run(
+            "one",
+            &[
+                "rekey",
+                dest,
+                checkpoint,
+                lab.0.join(cert).to_str().unwrap(),
+            ],
+            ok,
+        );
+        assert_eq!(copy.exists(), ok);
+    }
+    run("one", &["verify", checkpoint], true);
+    for (key, ok) in [("one", false), ("two", true)] {
+        let out = Command::new(env!("CARGO_BIN_EXE_irontrace"))
+            .env("IRONTRACE_KEY", lab.0.join(key))
+            .arg("--workspace")
+            .arg(&copy)
+            .args(["case", "show", "a"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.success(), ok);
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).contains("private observation"),
+            ok
+        );
+    }
     let file = root.join("00000002/assets.csv");
     let mut data = fs::read(&file).unwrap();
     *data.last_mut().unwrap() ^= 1;
@@ -314,6 +348,7 @@ fn missing_history() {
     let lab = Lab::new("missing");
     lab.run(&["demo"]);
     fs::rename(lab.0.join("store/00000001"), lab.0.join("earlier")).unwrap();
+    fs::create_dir(lab.0.join("store/00000000")).unwrap();
     lab.call(&["status"], false);
 }
 
@@ -533,4 +568,125 @@ fn signed_sequence() {
         );
     }
     assert!(lab.run(&["status"]).contains("snapshot 2"));
+}
+
+#[test]
+fn verified_restore() {
+    let lab = Lab::new("restore");
+    lab.run(&["demo"]);
+    let base = lab.0.join("baseline");
+    let path = base.to_str().unwrap();
+    lab.run(&["checkpoint", path]);
+    let copy = lab.0.join("restored");
+    let cmd = ["restore", copy.to_str().unwrap(), path];
+    lab.run(&cmd);
+    lab.call(&cmd, false);
+    fs::rename(&copy, lab.0.join("backup")).unwrap();
+    fs::write(lab.0.join("store/00000002/event"), "").unwrap();
+    lab.call(&["status"], false);
+    lab.call(&cmd, false);
+    assert!(!copy.exists());
+}
+
+#[test]
+fn queue_details() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let lab = Lab::new("queue");
+    lab.run(&["demo"]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_irontrace"))
+        .arg("--workspace")
+        .arg(lab.0.join("store"))
+        .arg("queue")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"/relay\n1\n\nq\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    assert!(String::from_utf8(out.stdout).unwrap().contains("LAB-01"));
+}
+
+#[test]
+fn collect_and_prepare() {
+    use std::os::unix::fs::PermissionsExt;
+    let lab = Lab::new("collect");
+    let curl = lab.0.join("curl");
+    fs::write(&curl,r#"#!/bin/sh
+for url do :; done
+case "$url" in
+    */ics-attack.json) cat examples/ics.json ;;
+    */ssa-100001.json) cat examples/advisory.json ;;
+    */known_exploited_vulnerabilities.csv) printf 'cveID,vendorProject,product,vulnerabilityName,dateAdded,shortDescription\nSIM-X,Aster,Relay 8,Test,2024-02-29,Details\n' ;;
+    *) exit 1 ;;
+esac
+"#).unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o700)).unwrap();
+    let raw = lab.0.join("raw");
+    let collect = |name: &str| {
+        Command::new(env!("CARGO_BIN_EXE_irontrace-collect"))
+            .env("PATH", format!("{}:/usr/bin:/bin", lab.0.display()))
+            .arg("sync")
+            .arg(&raw)
+            .args(["kev", "ics", name])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    for invalid in ["unlisted", "ssa-000000", "kev"] {
+        assert!(!collect(invalid));
+        assert!(!raw.exists());
+    }
+    assert!(collect("ssa-100001"));
+    let review = lab.0.join("review");
+    let cmd = ["prepare", raw.to_str().unwrap(), review.to_str().unwrap()];
+    fs::write(raw.join("z.json"), "{}").unwrap();
+    lab.call(&cmd, false);
+    assert!(!review.exists());
+    fs::remove_file(raw.join("z.json")).unwrap();
+    lab.run(&cmd);
+    lab.call(&cmd, false);
+    let reports = review.join("reports.csv");
+    assert!(fs::read_to_string(&reports)
+        .unwrap()
+        .contains("input_sha256"));
+    assert!(review.join("catalog.csv").is_file());
+    assert_eq!(
+        fs::read_to_string(review.join("sources.sha256"))
+            .unwrap()
+            .lines()
+            .count(),
+        3
+    );
+    lab.run(&["init"]);
+    lab.run(&["import", reports.to_str().unwrap()]);
+}
+
+#[test]
+fn validate_outcomes() {
+    let lab = Lab::new("validation");
+    lab.run(&["demo"]);
+    assert!(lab
+        .run(&["validate", "examples/expected.csv"])
+        .contains("0 differences"));
+    let input = include_str!("../examples/expected.csv");
+    let file = lab.0.join("expected.csv");
+    for invalid in [
+        input.replace("CONFLICT", "NONE"),
+        input.replace("NONE", "MATCH"),
+        input.replace("P-07,SIM-100,NONE", ""),
+        input.replace("SIM-404", "missing"),
+        input.replace("SIM-202", "SIM-404"),
+        format!("{input}R-11,SIM-100,CONFLICT\n"),
+    ] {
+        fs::write(&file, invalid).unwrap();
+        lab.call(&["validate", file.to_str().unwrap()], false);
+    }
 }

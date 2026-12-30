@@ -85,7 +85,7 @@ impl Store {
             let name = entry.file_name();
             let s = name.to_string_lossy();
             if s.len() == 8 && s.bytes().all(|c| c.is_ascii_digit()) {
-                if !entry.file_type()?.is_dir() {
+                if s == "00000000" || !entry.file_type()?.is_dir() {
                     return Err("invalid snapshot path".into());
                 }
                 count += 1;
@@ -155,10 +155,22 @@ impl Store {
                 return Err("invalid snapshot".into());
             }
             let event = read(p.join("event"))?;
-            for filename in ["assets.csv", "reports.csv"] {
-                if event.contains(filename) && !p.join(filename).is_file() {
-                    return Err(format!("snapshot {n} is missing {filename}").into());
-                }
+            let (time, record) = event.split_once(' ').ok_or("missing event timestamp")?;
+            time.parse::<u64>()?;
+            let (action, listed) = record
+                .split_once("   ")
+                .ok_or("missing snapshot file list")?;
+            let files = ["assets.csv", "reports.csv"]
+                .into_iter()
+                .filter(|file| p.join(file).is_file())
+                .collect::<Vec<_>>();
+            let required = match action {
+                "inventory" => "assets.csv",
+                "reports" | "demo baseline" | "demo update" => "reports.csv",
+                _ => return Err("unrecognised snapshot event".into()),
+            };
+            if !files.contains(&required) || listed != files.join(" ") {
+                return Err(format!("snapshot {n} does not match its event").into());
             }
         }
         Ok(Snapshot {
