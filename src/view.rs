@@ -67,10 +67,12 @@ pub fn report(s: &Snapshot, cmd: &str, args: &[String], json: bool) -> Result<()
             })
             .collect::<Vec<_>>();
         println!(
-            "{{\"snapshot\":{},\"assets\":{},\"inventory_verified\":{},\"unmatched_assets\":[{}],\"findings\":[{}]}}",
+            "{{\"snapshot\":{},\"assets\":{},\"inventory_verified\":{},\"reports_verified\":{},\"checkpoint_verified\":{},\"unmatched_assets\":[{}],\"findings\":[{}]}}",
             s.n,
             selected.len(),
             s.inventory_verified,
+            s.reports_verified,
+            crate::trust::enabled(),
             missing.iter().map(|id|quote(id)).collect::<Vec<_>>().join(","),
             rows.join(",")
         );
@@ -159,6 +161,9 @@ pub fn unmatched<'a>(assets: &'a [Row], reports: &[Row]) -> Vec<&'a str> {
 pub fn show_limits(s: &Snapshot, missing: usize) {
     if !s.inventory_verified {
         println!("  Inventory origin unverified. No inventory signature checked.");
+    }
+    if !s.reports_verified {
+        println!("  Report signatures unverified.");
     }
     if missing > 0 {
         println!(

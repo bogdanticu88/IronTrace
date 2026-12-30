@@ -25,6 +25,8 @@ jobs:
         env:
           IRONTRACE_PARSER: isolated
       - run: sh packaging/package.sh target/packages
+      - run: python3 packaging/acceptance.py target/release/irontrace
+      - run: python3 packaging/rejection.py target/release/irontrace
   macos:
     runs-on: macos-latest
     timeout-minutes: 15
@@ -35,3 +37,5 @@ jobs:
       - run: echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
       - run: cargo test --locked --offline --release
       - run: sh packaging/package.sh target/packages
+      - run: python3 packaging/acceptance.py target/release/irontrace
+      - run: python3 packaging/rejection.py target/release/irontrace

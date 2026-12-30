@@ -5,6 +5,7 @@
       "name": "Aster"
     },
     "tracking": {
+      "status": "final",
       "id": "SSA-example",
       "current_release_date": "2026-02-02T00:00:00Z"
     }

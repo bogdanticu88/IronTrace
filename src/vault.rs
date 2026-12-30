@@ -190,8 +190,36 @@ impl Store {
                 return Err("unexpected workspace entry".into());
             }
         }
+        let mut previous = self.load(0)?;
+        let signed = self.signed()?;
         for i in 1..=n {
-            self.load(i)?;
+            let current = self.load(i)?;
+            let event = read(self.path(i).join("event"))?;
+            let action = event.split_whitespace().nth(1).ok_or("missing action")?;
+            if action == "demo" && self.mode()? != "demo" && (signed || current.inventory_verified)
+            {
+                return Err("unexpected demo event in authenticated history".into());
+            }
+            for (name, old, new, verified) in [
+                (
+                    "inventory",
+                    &previous.assets,
+                    &current.assets,
+                    current.inventory_verified,
+                ),
+                ("reports", &previous.reports, &current.reports, signed),
+            ] {
+                if action != name && action != "demo" && old != new {
+                    return Err(format!("snapshot {i}: {name} changed outside its import").into());
+                }
+                if action == name && verified {
+                    let before = crate::data::revision(old)?;
+                    if before.is_some() && crate::data::revision(new)? <= before {
+                        return Err(format!("snapshot {i}: {name} revision did not advance").into());
+                    }
+                }
+            }
+            previous = current;
             for e in fs::read_dir(self.path(i))? {
                 let entry = e?;
                 if !matches!(
@@ -220,4 +248,10 @@ impl Store {
         }
         Ok(manifest)
     }
+}
+
+pub fn canonical_key(path: &Path) -> Result<Vec<u8>> {
+    let mut cmd = openssl();
+    cmd.args(["pkey", "-pubin", "-pubout", "-outform", "DER"]);
+    process(cmd, &bytes(path, 16384)?)
 }

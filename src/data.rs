@@ -18,7 +18,12 @@ pub fn clean(s: &str) -> bool {
 }
 
 pub fn parse(input: &str, required: &[&str]) -> Result<Vec<Row>> {
-    let mut chars = input.trim_start_matches('\u{feff}').chars().peekable();
+    let terminator = (!input.ends_with(['\r', '\n'])).then_some('\n');
+    let mut chars = input
+        .trim_start_matches('\u{feff}')
+        .chars()
+        .chain(terminator)
+        .peekable();
     let (mut quoted, mut closed) = (false, false);
     let mut field = String::new();
     let mut fields = Vec::new();
@@ -118,8 +123,6 @@ pub fn parse(input: &str, required: &[&str]) -> Result<Vec<Row>> {
 }
 
 pub fn table(input: &str, intel: bool) -> Result<Vec<Row>> {
-    let mut text = input.to_owned();
-    text.push('\n');
     let required: &[&str] = if intel {
         &[
             "id",
@@ -134,10 +137,19 @@ pub fn table(input: &str, intel: bool) -> Result<Vec<Row>> {
     } else {
         &["id", "vendor", "product"]
     };
-    let mut rows = parse(&text, required)?;
+    let mut rows = parse(input, required)?;
     for r in &mut rows {
         if [
-            "id", "vendor", "product", "version", "subject", "parent", "source", "origin",
+            "id",
+            "vendor",
+            "product",
+            "version",
+            "subject",
+            "parent",
+            "source",
+            "origin",
+            "alias_vendor",
+            "alias_product",
         ]
         .iter()
         .any(|k| r[*k].len() > 512)
@@ -156,10 +168,7 @@ pub fn table(input: &str, intel: bool) -> Result<Vec<Row>> {
                 }
             }
         }
-        if matches!(
-            r["version"].to_ascii_lowercase().as_str(),
-            "unknown" | "n/a" | "?" | "-"
-        ) {
+        if !r["version"].is_empty() && crate::firmware::missing(&r["version"]) {
             r.0.insert("version".into(), String::new());
         }
     }
@@ -211,7 +220,7 @@ pub fn kev(text: &str) -> Result<String> {
     let mut out =
         String::from("id,subject,title,vendor,product,source,origin,published,claim,summary\n");
     for r in parse(
-        &format!("{text}\n"),
+        text,
         &[
             "cveid",
             "vendorproject",

@@ -4,11 +4,13 @@ mod data;
 mod engine;
 mod feeds;
 mod firmware;
+mod handover;
 mod history;
 mod isolation;
 mod queue;
 mod recovery;
 mod store;
+mod trust;
 mod validate;
 mod vault;
 mod view;
@@ -44,7 +46,9 @@ fn run(store: &Store, args: &[String]) -> Result<()> {
     if !args.iter().all(|s| data::clean(s)) {
         return Err("invalid control character".into());
     }
-    let _guard = if store.0.exists()
+    let _pin = trust::guard(store, cmd.as_str(), rest)?;
+    let _guard = if _pin.is_none()
+        && store.0.exists()
         && matches!(
             cmd.as_str(),
             "case"
@@ -131,6 +135,7 @@ fn run(store: &Store, args: &[String]) -> Result<()> {
             store.save(None, Some(reports), None, "demo update")?;
             println!("Fictional data only. Try 'irontrace assess', 'irontrace explain R-11' and 'irontrace diff'.")
         }
+        "revision" if a.len() == 4 => batch::revision(&a[0], &a[1], &a[2], &a[3])?,
         "prepare" if a.len() == 2 => batch::prepare(a[0].as_ref(), a[1].as_ref())?,
         "csaf" if a.len() >= 2 => feeds::csaf(&a[1..], &a[0])?,
         "combine" if a.len() >= 3 => feeds::combine(&a[1..], &a[0])?,
@@ -220,7 +225,11 @@ fn workspace(store: &Store, cmd: &str, a: &[String], json: bool) -> Result<()> {
                 } else {
                     println!("WARNING: Inventory origin unverified. Readability alone does not establish authenticity.");
                 }
-                println!("OS isolation and external checkpoint trust are not checked.");
+                if trust::enabled() {
+                    println!("External checkpoint verified. OS isolation is not checked.");
+                } else {
+                    println!("External checkpoint disabled. OS isolation is not checked.");
+                }
             }
         }
         "timeline" if a.len() == 1 => history::timeline(store, n, &a[0])?,
@@ -243,6 +252,8 @@ fn inspect(store: &Store, s: &Snapshot, cmd: &str, a: &[String], json: bool) -> 
             s.assets.len(),
             s.reports.len()
         ),
+        "handover" if !a.is_empty() => handover::export(store, s, a)?,
+        "preflight" if a.is_empty() => preflight(store, s)?,
         "validate" if a.len() == 1 => validate::check(s, &read(&a[0])?)?,
         "queue" if a.is_empty() => queue::browse(s)?,
         "assess" | "brief" => view::report(s, cmd, a, json)?,
@@ -327,5 +338,44 @@ fn case(store: &Store, s: &Snapshot, a: &[String]) -> Result<()> {
     let tmp = p.with_extension(format!("{}.tmp", std::process::id()));
     create(&tmp, &store.encode(text.as_bytes())?)?;
     std::fs::rename(tmp, p)?;
+    Ok(())
+}
+
+fn preflight(store: &Store, snapshot: &Snapshot) -> Result<()> {
+    let report_key = Store::report_key(&store.0)?;
+    let inventory_key = store.inventory_key()?;
+    let distinct = match (report_key, inventory_key) {
+        (Some(a), Some(b)) => vault::canonical_key(&a)? != vault::canonical_key(&b)?,
+        _ => false,
+    };
+    let checks = [
+        ("External checkpoint verified", trust::enabled()),
+        ("Encrypted workspace", store.encrypted()?),
+        ("Inventory signature verified", snapshot.inventory_verified),
+        (
+            "Signed report set loaded",
+            store.signed()? && !snapshot.reports.is_empty(),
+        ),
+        ("Separate external verification keys", distinct),
+        (
+            "Inventory revision present",
+            data::revision(&snapshot.assets)?.is_some(),
+        ),
+        (
+            "Report revision present",
+            data::revision(&snapshot.reports)?.is_some(),
+        ),
+    ];
+    for (name, ok) in checks {
+        println!("  {:6} {name}", if ok { "PASS" } else { "FAIL" });
+    }
+    if checks.iter().any(|(_, ok)| !ok) {
+        return Err("deployment checks failed. See TRUST.md".into());
+    }
+    let missing = view::unmatched(&snapshot.assets, &snapshot.reports).len();
+    println!(
+        "Snapshot {}   {} unmatched assets. Review coverage and source age separately.",
+        snapshot.n, missing
+    );
     Ok(())
 }

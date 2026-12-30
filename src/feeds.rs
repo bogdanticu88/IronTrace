@@ -4,9 +4,10 @@ use crate::{
     Result,
 };
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
     process::Stdio,
+    time::{Duration, Instant},
 };
 
 const CSAF: &str = include_str!("filters/csaf.jq");
@@ -20,17 +21,28 @@ fn convert(filter: &str, input: String) -> Result<String> {
         .spawn()
         .map_err(|e| format!("cannot start configured JSON parser ({e})"))?;
     let mut stdin = child.stdin.take().ok_or("missing parser input")?;
+    let stdout = child.stdout.take().ok_or("missing parser output")?;
     let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let mut output = String::new();
-    let result = child
-        .stdout
-        .take()
-        .ok_or("missing parser output")?
-        .take(16_777_217)
-        .read_to_string(&mut output);
-    let status = child.wait()?;
+    let reader = std::thread::spawn(move || {
+        let mut output = String::new();
+        stdout.take(16_777_217).read_to_string(&mut output)?;
+        Ok::<_, std::io::Error>(output)
+    });
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if started.elapsed() >= Duration::from_secs(45) {
+            let _ = child.kill();
+            child.wait()?;
+            return Err("JSON parser exceeded 45 seconds".into());
+        }
+        std::thread::sleep(Duration::from_millis(5))
+    };
     let write = writer.join().map_err(|_| "parser input failed")?;
-    if !status.success() || result.is_err() || write.is_err() || output.len() > 16_777_216 {
+    let output = reader.join().map_err(|_| "parser output failed")??;
+    if !status.success() || write.is_err() || output.len() > 16_777_216 {
         return Err(
             "unsupported, empty or oversized feed. Check the source format and product references"
                 .into(),
@@ -47,9 +59,18 @@ pub fn advisory(raw: String) -> Result<String> {
 }
 
 pub fn csaf(files: &[String], dest: &str) -> Result<()> {
+    if files.len() > 256 {
+        return Err("limit a delivery to 256 advisories".into());
+    }
     let mut csv = ADVISORY_HEADER.to_owned();
+    let mut total = 0;
     for file in files {
-        csv.push_str(&convert(CSAF, read(file)?)?);
+        let raw = read(file)?;
+        total += raw.len();
+        if total > 64 << 20 {
+            return Err("advisories exceed 64 MiB".into());
+        }
+        csv.push_str(&convert(CSAF, raw).map_err(|e| format!("{file}: {e}"))?);
         if csv.len() > 16_777_216 {
             return Err("combined feed exceeds 16 MiB".into());
         }
@@ -76,6 +97,9 @@ pub fn combine(files: &[String], dest: &str) -> Result<()> {
         }
         let table = data::table(&text, true)?;
         names.extend(table[0].0.keys().cloned());
+        if (table.len() + rows.len()) * names.len() > 600000 || table.len() + rows.len() > 50000 {
+            return Err("combined delivery exceeds report table limits".into());
+        }
         rows.extend(table)
     }
     if names.len() > 96 {
@@ -126,7 +150,29 @@ pub fn catalog(file: &str, dest: &str) -> Result<()> {
 }
 
 fn catalog_rows(csv: &str) -> Result<Vec<Row>> {
-    data::parse(&format!("{csv}\n"), &["id", "kind", "name", "modified"])
+    let rows = data::parse(&format!("{csv}\n"), &["id", "kind", "name", "modified"])?;
+    let mut nodes = BTreeMap::new();
+    for r in &rows {
+        if !data::date(&r["modified"]) {
+            return Err("invalid catalogue modification date".into());
+        }
+        if r["relation"].is_empty() {
+            if !r["target"].is_empty() || !r["related"].is_empty() {
+                return Err("missing relationship type".into());
+            }
+            if nodes.insert(&r["id"], (&r["kind"], &r["name"])).is_some() {
+                return Err("duplicate catalogue object ID".into());
+            }
+        }
+    }
+    for r in rows.iter().filter(|r| !r["relation"].is_empty()) {
+        if nodes.get(&r["id"]) != Some(&(&r["kind"], &r["name"]))
+            || nodes.get(&r["target"]).map(|pair| pair.1) != Some(&r["related"])
+        {
+            return Err("catalogue relationship does not match its endpoints".into());
+        }
+    }
+    Ok(rows)
 }
 
 pub fn lookup(file: &str, term: &str) -> Result<()> {

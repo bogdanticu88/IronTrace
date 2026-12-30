@@ -2,7 +2,11 @@
 
 IronTrace compares an OT inventory with security advisories. It shows which assets need review, when sources disagree and what changed between imports. The Rust CLI runs offline. A separate collector downloads public intelligence.
 
-**1.5.0-rc.2** is a release candidate for macOS and Linux. Use test data on a trusted workstation. Read [Security and deployment](SECURITY.md) before considering sensitive data.
+**1.5.0** is the offline analyst CLI for macOS and Linux. It uses supplied inventory and advisory files. It does not discover equipment, monitor network traffic or issue device commands.
+
+[Command inventory](COMMANDS.txt) · [Controlled deployment](TRUST.md) · [Security and recovery](SECURITY.md)
+
+Start with fictional data. For sensitive work, qualify the build on your target host and use the controlled deployment procedure. Plain local workspaces are unencrypted.
 
 ## Try it in a minute
 
@@ -25,10 +29,13 @@ Start in a directory with no existing .irontrace workspace.
     irontrace replay 1
     irontrace queue
     irontrace validate examples/expected.csv
+    irontrace handover shift.html
 
 In the first snapshot two publications link to the same original bulletin. A second lab disputes that bulletin in snapshot 2. Relay R-11 moves from MATCH to CONFLICT. All example sites, products and claims are fictional.
 
 Run irontrace for the menu, type /report to search commands, or enter a number. The menu takes one filter at a time. Use the shell to combine filters. [COMMANDS.txt](COMMANDS.txt) lists the commands. Run irontrace help import for the input format.
+
+Open shift.html in a browser to read or print the handover. The page has no scripts or external resources. It groups findings by status, shows source records and declared origins, and lists assets without a matching product. Use a filter such as `irontrace handover north.html site=North` to limit the scope. Treat every export as sensitive plaintext.
 
 ## Load a different site
 
@@ -49,7 +56,7 @@ Vendor and product must match after trimming and ignoring case. To recognise a d
 
 Run `irontrace coverage` after every inventory or report update. It suggests names that differ only by spacing, hyphens, underscores or periods. A suggestion never affects the assessment. Confirm model equivalence from an authoritative source before editing aliases and signing a replacement inventory.
 
-Assessment JSON includes `inventory_verified` and `unmatched_assets`. The latter lists asset IDs without a matching product in the loaded reports, even if other assets have findings. A product record alone says nothing about completeness. Missing advisories, stale inventory and undocumented names can still hide relevant issues.
+Assessment JSON includes `inventory_verified`, `reports_verified`, `checkpoint_verified` and `unmatched_assets`. The latter lists asset IDs without a matching product in the loaded reports, even if other assets have findings. A product record alone says nothing about completeness. Missing advisories, stale inventory and undocumented names can still hide relevant issues.
 
 ### Advisory fields
 
@@ -137,7 +144,7 @@ For individual feeds, choose fresh output names. Commands refuse to overwrite ex
 
 [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) dateAdded is the catalogue inclusion date. KEV supplies product-level review leads. [ATT&CK for ICS](https://github.com/mitre-attack/attack-stix-data) provides a separate research index of groups, campaigns, malware, tools, techniques and relationships. Lookup searches name, type, ID and aliases. Descriptions are abbreviated. An indexed relationship does not establish local activity.
 
-The [Siemens ProductCERT](https://cert-portal.siemens.com/productcert/csaf/provider-metadata.json) adapter retrieves individual advisories by ID. The converter supports CSAF branch-based product IDs and explicit product versions. Other status values and missing version branches go to review. Unsupported references fail conversion. Check source completeness before import. Combine requires unique IDs across reviewed feeds. A signed combined set needs its own signature.
+The [Siemens ProductCERT](https://cert-portal.siemens.com/productcert/csaf/provider-metadata.json) adapter retrieves individual advisories by ID. Automatic CSAF scope requires a final advisory, a vendor, product and exact version branch, a consistent display name and a supported status. Additional configuration branches, uncertain statuses and version ranges go to review. Drafts are rejected. Contradictory numeric intervals and ambiguous firmware literals cannot establish an affected match. Unsupported references fail conversion. Check source completeness before import. Combine requires unique IDs across reviewed feeds. A signed combined set needs its own signature.
 
 ## Engineering checks
 
@@ -145,11 +152,13 @@ The [Siemens ProductCERT](https://cert-portal.siemens.com/productcert/csaf/provi
     cargo clippy --locked --offline --all-targets -- -D warnings
     cargo test --locked --offline
     cargo build --release --locked --offline
+    python3 packaging/acceptance.py target/release/irontrace
+    python3 packaging/rejection.py target/release/irontrace
     python3 packaging/benchmark.py target/release/irontrace
 
 The core has no third-party Rust dependencies. Tests require jq and OpenSSL 3 or newer on PATH. The benchmark uses Python 3 for measurement only. The CLI returns 0 on success and 2 for handled errors. Test the actual binary, OS and approved data formats before deployment.
 
 
-Run `sh packaging/package.sh target/packages` to build a native ZIP, unpack it, verify checksums and test the launcher against the demo. It requires zip, unzip and shasum. Packages are unsigned.
+Run `sh packaging/package.sh target/packages` to build a native ZIP, unpack it, verify checksums and test the launcher against the demo. It requires zip, unzip and shasum. Without a Developer ID signing identity, Mac binaries have only linker signatures. Set IRONTRACE_SIGN_IDENTITY to a valid signing identity to sign both binaries during packaging. The script does not notarise archives. Verify the archive digest separately before extracting.
 
 For a connected test host with the isolated parser image installed, run `IRONTRACE_PARSER=isolated python3 packaging/feeds.py target/release/irontrace`. The manual Check publisher feeds workflow runs the same check. Append a directory containing kev.csv, ics.json and ssa-104023.json to use local copies instead. The test checks source digests, advisory counts, catalogue links and the expected review outcome on a fictional asset. Investigate publisher revisions if the expected scope changes.

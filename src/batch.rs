@@ -50,8 +50,15 @@ pub fn prepare(source: &Path, out: &Path) -> Result<()> {
     if !source.symlink_metadata()?.is_dir() {
         return Err("expected a feed directory".into());
     }
-    if out.try_exists()? {
+    if out.symlink_metadata().is_ok() || out.try_exists()? {
         return Err("choose a new output directory".into());
+    }
+    let parent = out
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if parent.canonicalize()?.starts_with(source.canonicalize()?) {
+        return Err("place the review directory outside the delivery".into());
     }
     let mut paths = BTreeMap::new();
     let mut size = 0u64;
@@ -87,18 +94,23 @@ pub fn prepare(source: &Path, out: &Path) -> Result<()> {
         let mut prepared = Vec::new();
         let mut manifest = String::new();
         let mut total = 0;
+        let mut raw_size = 0;
         for (i, (name, path)) in paths.iter().enumerate() {
             let raw = read(path)?;
+            raw_size += raw.len();
+            if raw_size > 64 << 20 {
+                return Err("batch exceeds 64 MiB".into());
+            }
             let hash = digest(raw.as_bytes())?;
             manifest.push_str(&format!("{hash}  {name}\n"));
             if name == "ics.json" {
                 let target = tmp.join("catalog.csv");
-                let csv = feeds::index(raw)?;
+                let csv = feeds::index(raw).map_err(|e| format!("{name}: {e}"))?;
                 create(target, csv.as_bytes())?;
                 continue;
             }
             let converted = convert(name, &raw).map_err(|e| format!("{name}: {e}"))?;
-            let csv = stamp(&converted, &hash)?;
+            let csv = stamp(&converted, &hash).map_err(|e| format!("{name}: {e}"))?;
             total += csv.len();
             if total > 16_777_216 {
                 return Err("split this batch into smaller report sets".into());
@@ -117,7 +129,7 @@ pub fn prepare(source: &Path, out: &Path) -> Result<()> {
             }
         }
         create(tmp.join("sources.sha256"), manifest.as_bytes())?;
-        if out.try_exists()? {
+        if out.symlink_metadata().is_ok() || out.try_exists()? {
             return Err("output already exists".into());
         }
         fs::rename(&tmp, out)?;
@@ -133,5 +145,47 @@ pub fn prepare(source: &Path, out: &Path) -> Result<()> {
         paths.len(),
         out.display()
     );
+    Ok(())
+}
+
+pub fn revision(kind: &str, number: &str, source: &str, dest: &str) -> Result<()> {
+    let intel = match kind {
+        "inventory" => false,
+        "reports" => true,
+        _ => return Err("choose inventory or reports".into()),
+    };
+    let n = number.parse::<u64>()?;
+    if n == 0 {
+        return Err("revision must be positive".into());
+    }
+    let input = read(source)?;
+    let rows = data::table(&input, intel)?;
+    let fields = rows[0].0.keys().collect::<Vec<_>>();
+    if fields.iter().any(|k| k.as_str() == "revision") {
+        return Err("already versioned. Start from the approved original export".into());
+    }
+    let mut output = fields
+        .iter()
+        .map(|k| csv_field(k))
+        .collect::<Vec<_>>()
+        .join(",");
+    output.push_str(",revision\n");
+    for row in &rows {
+        for field in &fields {
+            output.push_str(&csv_field(&row[field]));
+            output.push(',');
+        }
+        output.push_str(&n.to_string());
+        output.push('\n');
+        if output.len() > 16_777_216 {
+            return Err("versioned export exceeds 16 MiB".into());
+        }
+    }
+    let verified = data::table(&output, intel)?;
+    if data::revision(&verified)? != Some(n) || verified.len() != rows.len() {
+        return Err("revision validation failed".into());
+    }
+    create(dest, output.as_bytes())?;
+    println!("Revision {n} saved. Review the normalised CSV before signing.");
     Ok(())
 }

@@ -21,54 +21,106 @@ fn number(s: &str) -> Option<Vec<u32>> {
     Some(parts)
 }
 
+#[derive(Default)]
+struct Range {
+    lower: (Vec<u32>, bool),
+    upper: Option<(Vec<u32>, bool)>,
+}
+
+impl Range {
+    fn parse(rule: &str) -> Option<Self> {
+        let mut range = Self::default();
+        for bound in rule.split(',') {
+            let bound = bound.trim();
+            let op = ["<=", ">=", "<", ">", "="]
+                .into_iter()
+                .find(|op| bound.starts_with(op))?;
+            let value = number(bound[op.len()..].trim())?;
+            if op != "<" && op != "<=" {
+                range.lower = range.lower.max((value.clone(), op == ">"));
+            }
+            if op != ">" && op != ">=" {
+                let ceiling = (value, op != "<");
+                range.upper = Some(match range.upper {
+                    None => ceiling,
+                    Some(old) => old.min(ceiling),
+                });
+            }
+        }
+        if let Some((max, inclusive)) = &range.upper {
+            let (min, exclusive) = &range.lower;
+            if min > max || (min == max && (*exclusive || !inclusive)) {
+                return None;
+            }
+        }
+        Some(range)
+    }
+
+    fn includes(&self, value: &[u32]) -> bool {
+        let (min, exclusive) = &self.lower;
+        match value.cmp(min) {
+            Ordering::Less => return false,
+            Ordering::Equal if *exclusive => return false,
+            _ => {}
+        }
+        self.upper.as_ref().is_none_or(|(max, inclusive)| {
+            value < max.as_slice() || (*inclusive && value == max.as_slice())
+        })
+    }
+}
+
+pub fn missing(value: &str) -> bool {
+    matches!(
+        value.to_ascii_lowercase().as_str(),
+        "" | "unknown"
+            | "n/a"
+            | "na"
+            | "n.a."
+            | "?"
+            | "-"
+            | "none"
+            | "null"
+            | "not available"
+            | "not installed"
+            | "unavailable"
+            | "unspecified"
+            | "tbd"
+    )
+}
+
+fn ambiguous(value: &str) -> bool {
+    value.contains(['*', '?', '<', '>', '=', ',', '|', '[', ']', '~', '^'])
+        || value.contains("..")
+        || value.split('.').any(|p| p.eq_ignore_ascii_case("x"))
+        || value.chars().any(char::is_whitespace)
+        || matches!(
+            value.to_ascii_lowercase().as_str(),
+            "all" | "any" | "latest"
+        )
+}
+
 pub fn compare(installed: &str, rule: &str) -> Scope {
     use Scope::*;
     if installed.is_empty() || rule.is_empty() {
         return Unknown;
     }
-    if !rule.starts_with(['<', '>', '=']) {
-        if rule == installed {
-            return Applies;
-        }
-        if rule.contains(['*', ' ', '<', '>', ',', '|'])
-            || rule.contains("..")
-            || rule.contains(".x")
-        {
-            return Unknown;
-        }
-        return match (number(installed), number(rule)) {
-            (Some(a), Some(b)) if a != b => Outside,
+    if rule.starts_with(['<', '>', '=']) {
+        return match (number(installed), Range::parse(rule)) {
+            (Some(actual), Some(range)) if range.includes(&actual) => Applies,
+            (Some(_), Some(_)) => Outside,
             _ => Unknown,
         };
     }
-    let Some(actual) = number(installed) else {
-        return Unknown;
-    };
-    let mut matches = true;
-    for bound in rule.split(',') {
-        let bound = bound.trim();
-        let Some(op) = ["<=", ">=", "<", ">", "="]
-            .into_iter()
-            .find(|op| bound.starts_with(op))
-        else {
-            return Unknown;
-        };
-        let Some(target) = number(bound[op.len()..].trim()) else {
-            return Unknown;
-        };
-        let cmp = actual.cmp(&target);
-        matches &= match op {
-            "<" => cmp == Ordering::Less,
-            ">" => cmp == Ordering::Greater,
-            "<=" => cmp != Ordering::Greater,
-            ">=" => cmp != Ordering::Less,
-            _ => cmp == Ordering::Equal,
+    if rule == installed {
+        return if missing(rule) || ambiguous(rule) {
+            Unknown
+        } else {
+            Applies
         };
     }
-    if matches {
-        Applies
-    } else {
-        Outside
+    match (number(installed), number(rule)) {
+        (Some(a), Some(b)) if a != b => Outside,
+        _ => Unknown,
     }
 }
 
@@ -79,6 +131,21 @@ mod tests {
     fn numeric_order() {
         for (installed, rule, expected) in [
             ("2.9", "<2.10", Applies),
+            ("2.9", ">4,<=2", Unknown),
+            ("2.9", "<0", Unknown),
+            ("2.9", ">=2.9,<2.9", Unknown),
+            ("2.9", "=2.9,=2.10", Unknown),
+            ("2.9", "<=2.9,>2.9", Unknown),
+            ("2.9", ">2.9,>=2.9", Outside),
+            ("2.9", "<=2.9,<2.9", Outside),
+            ("2.9", ">=2.9,<=2.9", Applies),
+            ("2.9", "<=2.10,>=2,<=2.9,>1", Applies),
+            ("0", ">=0,<=0", Applies),
+            ("1.X", "1.X", Unknown),
+            ("*", "*", Unknown),
+            ("unknown", "unknown", Unknown),
+            ("all", "all", Unknown),
+            ("1.2..1.4", "1.2..1.4", Unknown),
             ("2.10", "<2.10", Outside),
             ("2.10", "<=2.10", Applies),
             ("V2.0.0", ">=2,<3", Applies),

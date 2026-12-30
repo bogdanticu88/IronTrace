@@ -121,6 +121,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "changes [FROM TO]",
         "Compare assessment outcomes",
     ),
+    (
+        "Export",
+        "handover FILE.html [FILTER ...]",
+        "Write a printable, unencrypted handover",
+    ),
+    (
+        "Export",
+        "revision TYPE N IN.csv OUT.csv",
+        "Version a reviewed inventory or report set",
+    ),
     ("Cases", "case new NAME", "Start an investigation"),
     (
         "Cases",
@@ -162,6 +172,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "System",
         "doctor",
         "Check stored files and pinned signatures",
+    ),
+    (
+        "System",
+        "preflight",
+        "Check signed, encrypted deployment requirements",
     ),
     ("System", "help [COMMAND]", "Show commands and examples"),
     ("System", "version", "Show the build version"),
@@ -218,6 +233,9 @@ pub fn help(topic: Option<&str>) -> Result<()> {
             "  Set IRONTRACE_INVENTORY_KEY to the external inventory public key.\n  Set IRONTRACE_KEY to the path of a separate RSA private key.\n",
             "  Provide its matching X.509 certificate and optionally a report verification key."
         ),
+        Some("revision") => "  Example     irontrace revision reports 2 reports.csv reviewed.csv. TYPE is inventory or reports.",
+        Some("handover") => "  Example     irontrace handover shift.html site=North. Use a protected output directory.",
+        Some("preflight") => "  Requires vault encryption, signed and versioned inputs, external keys and a pinned checkpoint. See TRUST.md.",
         Some("validate") => "  CSV fields: id,subject,status. Include every asset and finding. Use NONE for no finding.",
         Some("prepare") => "  Use a dedicated folder of KEV or report CSVs, CSAF JSON and optional ics.json.",
         Some("queue") => "  /text filters the list. Enter a row number for evidence, q to return.",
@@ -254,6 +272,10 @@ pub fn menu(
             "\n  {active}IronTrace{reset}    OT intelligence                         {}\n",
             env!("CARGO_PKG_VERSION")
         );
+        let pin = crate::trust::guard(store, "menu", &[])?;
+        if pin.is_some() {
+            println!("  Verified checkpoint   /   Read only");
+        }
         if store.0.exists() {
             match store.latest().and_then(|n| store.load(n)) {
                 Ok(s) => println!(
@@ -263,13 +285,14 @@ pub fn menu(
                     s.assets.len(),
                     s.reports.len()
                 ),
-                Err(e) => println!("  Cannot load workspace: {e}"),
+                Err(e) => println!("  Cannot load workspace: {}", e.to_string().escape_debug()),
             }
         } else {
             println!(
                 "  No workspace here. Choose demo for sample data or init for your own records."
             )
         }
+        drop(pin);
         if !filter.is_empty() {
             println!("  Search: {filter}    / to reset")
         }
@@ -303,7 +326,17 @@ pub fn menu(
                 .take(if *section == "Cases" { 2 } else { 1 })
                 .collect::<Vec<_>>()
                 .join(" ");
-            print!("  {active}{:>2}{reset} {name:10}", i + 1);
+            if filter.is_empty() {
+                print!("  {active}{:>2}{reset} {name:10}", i + 1);
+            } else {
+                if col > 1 {
+                    print!("\n            ")
+                }
+                print!("  {active}{:>2}{reset} {name:12} {summary}", i + 1);
+            }
+        }
+        if group.is_empty() {
+            println!("  No commands found. Enter / to see all commands.");
         }
         println!("\n\n  / Search commands    help Command guide    q Quit");
         let Some(s) = ask("Number, command or /search")? else {
@@ -330,7 +363,9 @@ pub fn menu(
                 .find(|c| c.1 == s || c.1.starts_with(&format!("{s} ")))
         };
         let Some(&(_, usage, summary)) = choice else {
-            println!("Choose a listed number.");
+            if ask("Unknown command. Return to continue")?.is_none() {
+                break;
+            }
             continue;
         };
         if usage == "menu" {

@@ -43,38 +43,52 @@ pub fn assess<'a>(assets: &'a [Row], intel: &'a [Row]) -> Result<Vec<Finding<'a>
             if pairs > 200000 {
                 return Err("too many candidate pairs. Split the inventory by site".into());
             }
-            if compare(&a["version"], &r["version"]) == Scope::Outside {
+            let scope = compare(&a["version"], &r["version"]);
+            if scope == Scope::Outside {
                 continue;
             }
             groups
                 .entry(&r["subject"])
                 .or_insert_with(Vec::new)
-                .push(*r);
+                .push((*r, scope));
         }
-        for (subject, evidence) in groups {
-            let has = |claim: &str| evidence.iter().any(|r| &r["claim"] == claim);
+        for (subject, claims) in groups {
             let applies = |claim: &str| {
-                evidence.iter().any(|r| {
-                    &r["claim"] == claim && compare(&a["version"], &r["version"]) == Scope::Applies
-                })
+                claims
+                    .iter()
+                    .any(|(r, scope)| &r["claim"] == claim && *scope == Scope::Applies)
             };
-            let exact = applies("affected");
-            let conflict = exact && applies("unaffected");
-            let (status, reason) = if conflict {
+            let affected = applies("affected");
+            let (status, reason) = if affected && applies("unaffected") {
                 ("CONFLICT", "Opposing claims cover this installed version")
-            } else if exact {
+            } else if affected {
                 (
                     "MATCH",
                     "Installed version falls within a reported affected scope",
                 )
-            } else if has("affected") || has("review") {
-                (
-                    "REVIEW",
-                    "Product match only. Check version and applicability",
-                )
+            } else if claims
+                .iter()
+                .any(|(r, _)| matches!(&r["claim"], "affected" | "review"))
+            {
+                let reason = if a["version"].is_empty() {
+                    "Installed firmware is missing from the inventory"
+                } else if claims
+                    .iter()
+                    .any(|(r, _)| &r["claim"] == "affected" && !r["version"].is_empty())
+                {
+                    "Cannot compare the installed firmware with the affected version. Verify the vendor's version scheme and bounds"
+                } else if claims.iter().any(|(r, _)| !r["reported_range"].is_empty()) {
+                    "Check the vendor's reported range and configuration against the installed component"
+                } else if claims.iter().any(|(r, _)| &r["claim"] == "affected") {
+                    "The affected claim does not specify a firmware version"
+                } else {
+                    "The source calls for an applicability review"
+                };
+                ("REVIEW", reason)
             } else {
                 continue;
             };
+            let evidence = claims.into_iter().map(|(r, _)| r).collect();
             findings.push(Finding {
                 asset: a,
                 subject,

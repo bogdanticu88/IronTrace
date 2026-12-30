@@ -841,3 +841,90 @@ fn external_inventory_policy() {
     fs::remove_file(store.join("00000002/assets.sig")).unwrap();
     assert!(!run(&public, &["assess"]));
 }
+
+#[test]
+fn operator_export() {
+    let lab = Lab::new("handover");
+    lab.run(&["demo"]);
+    let source = lab.0.join("reports.csv");
+    fs::write(
+        &source,
+        include_str!("../examples/reports.csv")
+            .replace("Lab bulletin A", "</div><script>alert(1)</script>"),
+    )
+    .unwrap();
+    lab.run(&["import", source.to_str().unwrap()]);
+    let dest = lab.0.join("report.html");
+    let cmd = ["handover", dest.to_str().unwrap(), "site=North"];
+    lab.run(&cmd);
+    let html = fs::read_to_string(&dest).unwrap();
+    assert!(html.contains("R-11") && html.contains("LAB-01") && html.contains("Lab A"));
+    assert!(!html.contains("D-22") && !html.contains("<script>"));
+    assert!(html.contains("&lt;script&gt;") && html.contains("default-src 'none'"));
+    lab.call(&cmd, false);
+    lab.call(
+        &["handover", lab.0.join("store/leak.html").to_str().unwrap()],
+        false,
+    );
+    assert!(!lab.0.join("store/leak.html").exists());
+    lab.run(&["doctor"]);
+}
+
+#[test]
+fn revision_preserves_fields() {
+    let lab = Lab::new("revision-export");
+    for (kind, name) in [("reports", "reports.csv"), ("inventory", "assets.csv")] {
+        let path = lab.0.join(name);
+        let source = format!("examples/{name}");
+        let dest = path.to_str().unwrap();
+        lab.call(&["revision", kind, "0", &source, dest], false);
+        lab.run(&["revision", kind, "12", &source, dest]);
+        lab.call(
+            &[
+                "revision",
+                kind,
+                "13",
+                dest,
+                lab.0.join("next").to_str().unwrap(),
+            ],
+            false,
+        );
+        assert!(fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .skip(1)
+            .all(|s| s.ends_with(",12")));
+    }
+}
+
+#[test]
+fn conditional_advisory_requires_review() {
+    let lab = Lab::new("conditional");
+    let raw = include_str!("../examples/advisory.json");
+    let source = lab.0.join("source.json");
+    for (i, (input, ok)) in [
+        (raw.replace("final", "interim"), true),
+        (
+            raw.replace("Relay 8 v2.4", "Relay 8 v2.4 in legacy mode"),
+            true,
+        ),
+        (raw.replace("final", "draft"), false),
+        (format!("{raw}\n{raw}"), false),
+        (raw.replace("known_affected", "under_investigation"), true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        fs::write(&source, input).unwrap();
+        let out = lab.0.join(format!("{i}.csv"));
+        lab.call(
+            &["csaf", out.to_str().unwrap(), source.to_str().unwrap()],
+            ok,
+        );
+        if ok {
+            assert!(fs::read_to_string(out).unwrap().contains("\"review\""))
+        } else {
+            assert!(!out.exists())
+        }
+    }
+}

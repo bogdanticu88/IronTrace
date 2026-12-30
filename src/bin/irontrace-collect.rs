@@ -66,7 +66,10 @@ fn download(feed: &str) -> ResultBox<Vec<u8>> {
     Ok(bytes)
 }
 fn save(feed: &str, dest: &std::path::Path) -> ResultBox<()> {
-    let bytes = download(feed)?;
+    if dest.symlink_metadata().is_ok() || dest.try_exists()? {
+        return Err("choose a new destination file".into());
+    }
+    let bytes = download(feed).map_err(|e| format!("{feed}: {e}"))?;
     let mut out = OpenOptions::new().create_new(true).write(true).open(dest)?;
     if let Err(e) = out.write_all(&bytes).and_then(|_| out.sync_all()) {
         drop(out);
@@ -78,7 +81,11 @@ fn save(feed: &str, dest: &std::path::Path) -> ResultBox<()> {
 }
 fn sync(dest: &std::path::Path, feeds: &[String]) -> ResultBox<()> {
     use std::{collections::BTreeSet, fs};
-    if dest.try_exists()? || feeds.is_empty() || feeds.len() > 256 {
+    if dest.symlink_metadata().is_ok()
+        || dest.try_exists()?
+        || feeds.is_empty()
+        || feeds.len() > 256
+    {
         return Err("use a new folder and 1 to 256 named sources".into());
     }
     let mut seen = BTreeSet::new();
@@ -89,7 +96,13 @@ fn sync(dest: &std::path::Path, feeds: &[String]) -> ResultBox<()> {
         }
     }
     let tmp = dest.with_file_name(format!(".collect-{}", std::process::id()));
-    fs::create_dir(&tmp)?;
+    let mut dir = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        dir.mode(0o700);
+    }
+    dir.create(&tmp)?;
     let job = || -> ResultBox<()> {
         let mut total = 0;
         for feed in feeds {
@@ -101,7 +114,7 @@ fn sync(dest: &std::path::Path, feeds: &[String]) -> ResultBox<()> {
                 return Err("batch exceeds 64 MiB".into());
             }
         }
-        if dest.try_exists()? {
+        if dest.symlink_metadata().is_ok() || dest.try_exists()? {
             return Err("destination already exists".into());
         }
         fs::rename(&tmp, dest)?;

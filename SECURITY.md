@@ -1,6 +1,6 @@
 # Security and deployment
 
-This release candidate is intended for a trusted analyst workstation and fictional or public inputs. Keep it off control networks. The application does not contact field devices. The CLI and collector are separate executables. Running both as one user does not enforce separation.
+Use a trusted analyst workstation. Start with fictional or public inputs. Follow [the controlled deployment procedure](TRUST.md) to enforce signed inventories, separate publisher keys and an approved checkpoint. Keep it off control networks. The application does not contact field devices. The CLI and collector are separate executables. Running both as one user does not enforce separation.
 
 ## Recommended boundaries
 
@@ -42,7 +42,7 @@ Verify the public key out of band. Install it at an absolute path outside the wo
 
 With the variable set, plain init also requires signed inventory. Each snapshot carries the detached signature, verified over the original CSV bytes after decryption and before parsing. Doctor checks every snapshot. Anyone with the recipient certificate can create ciphertext, but a replacement inventory also needs a valid inventory signature.
 
-A valid signature can be replayed. It does not bind the inventory to a date or workspace. Use separate site keys and retain external checkpoints. Case notes and event records are outside the inventory signature. A compromised workstation can change the program, environment, keys or output.
+Once a signed inventory has a revision, each subsequent inventory import must strictly increase it. A signature alone does not bind the inventory to a date or workspace. A previous valid history can still be substituted without an independent checkpoint. Use separate site keys and retain external checkpoints. Case notes and event records are outside the inventory signature. A compromised workstation can change the program, environment, keys or output.
 
 Existing unsigned workspaces retain their original policy. To inspect one, use a separate session without the inventory key setting and verify a previously trusted checkpoint. Do not sign data solely because the legacy workspace opens. Reconcile against an authoritative inventory export and import freshly signed files into a new vault. Retain the old history separately. Rekey preserves the source signature policy and cannot authenticate old unsigned inventories.
 
@@ -86,6 +86,10 @@ Use a writable backup copy because recovery takes a writer lock. For encrypted d
     irontrace --workspace rotated checkpoint /protected/rotated.sha256
 
 Use a fresh destination outside the original workspace. Rekey verifies the new key against the certificate, re-encrypts inventory, reports and cases, and checks each decrypted result. It also supports migration from plaintext. Retain the old key until all required backups are migrated and checked. Old copies remain readable with their original keys. If a process is killed, inspect any leftover staging directories in the destination parent as sensitive data.
+
+## Exports and untrusted input
+
+Inventory, reports and cases can contain sensitive site information. The HTML handover escapes data as text and blocks active content. HTML, JSON, CSV and terminal output leave the encrypted workspace in plaintext. Keep them on protected storage. Treat CSV fields as untrusted text when importing into spreadsheet software. Quoting alone cannot prevent spreadsheet formula evaluation.
 
 ## Before deployment
 

@@ -35,9 +35,13 @@ pub fn create(path: impl AsRef<Path>, bytes: &[u8]) -> Result<()> {
     let mut o = fs::OpenOptions::new();
     #[cfg(unix)]
     o.mode(0o600);
+    let path = path.as_ref();
     let mut f = o.create_new(true).write(true).open(path)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
+    if let Err(error) = f.write_all(bytes).and_then(|_| f.sync_all()) {
+        drop(f);
+        let _ = fs::remove_file(path);
+        return Err(error.into());
+    }
     Ok(())
 }
 pub fn mkdir(p: &Path) -> Result<()> {
@@ -59,6 +63,7 @@ pub struct Snapshot {
     pub reports: Vec<Row>,
     pub n: usize,
     pub inventory_verified: bool,
+    pub reports_verified: bool,
 }
 impl Store {
     pub fn path(&self, n: usize) -> PathBuf {
@@ -100,6 +105,11 @@ impl Store {
     }
     pub fn init(&self, mode: &str, key: Option<&str>) -> Result<()> {
         let pubkey = key.map(read).transpose()?;
+        if let Some(external) = Self::report_key(&self.0)? {
+            if pubkey.as_deref() != Some(&read(external)?) {
+                return Err("supply the pinned report key when creating the workspace".into());
+            }
+        }
         if pubkey.as_ref().is_some_and(|k| {
             !k.trim().starts_with("-----BEGIN PUBLIC KEY-----") || k.contains("PRIVATE KEY")
         }) {
@@ -133,7 +143,24 @@ impl Store {
         {
             return Err("invalid workspace mode".into());
         }
+        if let Some(key) = Self::report_key(&self.0)? {
+            if !mode.ends_with("signed") || read(key)? != read(self.0.join("key.pem"))? {
+                return Err("workspace does not match IRONTRACE_REPORT_KEY".into());
+            }
+        }
         Ok(mode)
+    }
+    pub fn report_key(root: &Path) -> Result<Option<PathBuf>> {
+        let Some(value) = std::env::var_os("IRONTRACE_REPORT_KEY") else {
+            return Ok(None);
+        };
+        let path = PathBuf::from(value);
+        if !path.is_absolute()
+            || (root.exists() && path.canonicalize()?.starts_with(root.canonicalize()?))
+        {
+            return Err("use an absolute report public key path outside the workspace".into());
+        }
+        Ok(Some(path))
     }
     pub fn inventory_key(&self) -> Result<Option<PathBuf>> {
         let required = self.mode()?.split('-').any(|part| part == "auth");
@@ -179,6 +206,9 @@ impl Store {
                 return Err("set IRONTRACE_INVENTORY_KEY to verify this inventory".into());
             }
         }
+        if intel && !self.signed()? && signature.try_exists()? {
+            return Err("report signature present without a trusted report key".into());
+        }
         if intel && self.signed()? {
             crate::vault::verify(
                 &self.0.join("key.pem"),
@@ -186,13 +216,18 @@ impl Store {
                 text.as_bytes(),
             )?
         }
-        table(&text, intel)
+        let rows = table(&text, intel)?;
+        if !intel && self.inventory_key()?.is_some() {
+            crate::data::revision(&rows)?;
+        }
+        Ok(rows)
     }
     pub fn load(&self, n: usize) -> Result<Snapshot> {
         if n == 0 {
             return Ok(Snapshot {
                 n,
                 inventory_verified: false,
+                reports_verified: false,
                 assets: vec![],
                 reports: vec![],
             });
@@ -223,6 +258,7 @@ impl Store {
         }
         Ok(Snapshot {
             n,
+            reports_verified: p.join("reports.csv").is_file() && self.signed()?,
             inventory_verified: p.join("assets.csv").is_file() && self.inventory_key()?.is_some(),
             assets: self.rows(&p, "assets.csv", false)?,
             reports: self.rows(&p, "reports.csv", true)?,
@@ -236,7 +272,8 @@ impl Store {
         event: &str,
     ) -> Result<usize> {
         let n = self.latest()?;
-        let last = crate::data::revision(&self.load(n)?.reports)?;
+        let current = self.load(n)?;
+        let last = crate::data::revision(&current.reports)?;
         let tmp = self.0.join(format!(".stage-{}", std::process::id()));
         mkdir(&tmp)?;
         let commit = || -> Result<()> {
@@ -269,7 +306,16 @@ impl Store {
                 }
                 create(tmp.join("reports.sig"), &bytes(&sig, 16384)?)?;
             }
-            self.rows(&tmp, "assets.csv", false)?;
+            let inventory = self.rows(&tmp, "assets.csv", false)?;
+            if assets.is_some() && self.inventory_key()?.is_some() {
+                let prior = crate::data::revision(&current.assets)?;
+                let next = crate::data::revision(&inventory)?;
+                if prior.is_some() && next <= prior {
+                    return Err(
+                        "inventory revision must advance the previous signed revision".into(),
+                    );
+                }
+            }
             let rows = self.rows(&tmp, "reports.csv", true)?;
             if intel.is_some()
                 && self.signed()?
