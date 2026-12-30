@@ -2,7 +2,7 @@
 
 IronTrace compares an OT inventory with security advisories. It shows which assets need review, when sources disagree and what changed between imports. The Rust CLI runs offline. A separate collector downloads public intelligence.
 
-**1.5.0-rc.1** is a release candidate for macOS and Linux. Use test data on a trusted workstation. Read [Security and deployment](SECURITY.md) before considering sensitive data.
+**1.5.0-rc.2** is a release candidate for macOS and Linux. Use test data on a trusted workstation. Read [Security and deployment](SECURITY.md) before considering sensitive data.
 
 ## Try it in a minute
 
@@ -39,13 +39,17 @@ Run irontrace for the menu, type /report to search commands, or enter a number. 
     irontrace --workspace workspaces/line-a assess
     irontrace --workspace workspaces/line-a coverage
 
-A workspace is a directory. The default is .irontrace under the working directory. Imports replace one entire table and keep a complete snapshot of both tables. Use an empty directory name for each new workspace. Set up a vault first if you need encrypted storage. The demo and plain init store plaintext.
+A workspace is a directory. The default is .irontrace under the working directory. Imports replace one entire table and keep a complete snapshot of both tables. Use an empty directory name for each new workspace. Set up a vault first if you need encrypted storage. The demo and plain init store plaintext. New vaults require an external inventory verification key and a detached signature for each inventory. Follow [the signing instructions](SECURITY.md) before creating one. Report signatures are configured separately.
 
 ### Inventory fields
 
 Start with [minimal.csv](examples/minimal.csv) or [assets.csv](examples/assets.csv). Provide one row per component with a unique id, vendor and product. Choose any sector, site or device type. Additional columns can be filtered. Include version, site, process, owner, criticality and exposure where known. Use blank, unknown, n/a, - or ? for missing versions.
 
 Vendor and product must match after trimming and ignoring case. To recognise a documented alternative name, add alias_vendor and alias_product together. Either complete pair can match. IronTrace does not guess model equivalence.
+
+Run `irontrace coverage` after every inventory or report update. It suggests names that differ only by spacing, hyphens, underscores or periods. A suggestion never affects the assessment. Confirm model equivalence from an authoritative source before editing aliases and signing a replacement inventory.
+
+Assessment JSON includes `inventory_verified` and `unmatched_assets`. The latter lists asset IDs without a matching product in the loaded reports, even if other assets have findings. A product record alone says nothing about completeness. Missing advisories, stale inventory and undocumented names can still hide relevant issues.
 
 ### Advisory fields
 

@@ -29,13 +29,31 @@ Use a PEM public key beginning with BEGIN PUBLIC KEY. On the separate publishing
 
 If the current signed CSV carries a revision, the next signed import must have a strictly greater revision. A first import without a revision has no sequencing protection. Replacing the complete local history or trust configuration is outside that protection. A valid signature cannot establish the truth of a claim.
 
+## Inventory signatures
+
+For each new vault, use a dedicated inventory signing key separate from the encryption recipient and report publisher. Keep the private signing key on the authorised inventory export system. With an existing RSA signing key, export the public key once and sign the exact CSV after each approved change.
+
+    openssl pkey -in inventory-signing.key -pubout -out inventory.pub
+    openssl dgst -sha256 -sign inventory-signing.key -out assets.sig assets.csv
+
+Verify the public key out of band. Install it at an absolute path outside the workspace protected from changes by workspace writers. Configure the analysis account to supply the path on every invocation, including recovery. The environment setting enforces verification even if someone changes the workspace mode.
+
+    export IRONTRACE_INVENTORY_KEY=/protected/inventory.pub
+
+With the variable set, plain init also requires signed inventory. Each snapshot carries the detached signature, verified over the original CSV bytes after decryption and before parsing. Doctor checks every snapshot. Anyone with the recipient certificate can create ciphertext, but a replacement inventory also needs a valid inventory signature.
+
+A valid signature can be replayed. It does not bind the inventory to a date or workspace. Use separate site keys and retain external checkpoints. Case notes and event records are outside the inventory signature. A compromised workstation can change the program, environment, keys or output.
+
+Existing unsigned workspaces retain their original policy. To inspect one, use a separate session without the inventory key setting and verify a previously trusted checkpoint. Do not sign data solely because the legacy workspace opens. Reconcile against an authoritative inventory export and import freshly signed files into a new vault. Retain the old history separately. Rekey preserves the source signature policy and cannot authenticate old unsigned inventories.
+
 ## Encrypted workspace
 
 Use OpenSSL 3 or newer with CMS support. Supply your own matching RSA recipient certificate and unencrypted PEM key accessible only to the owner, outside the workspace. The environment variable holds the path only. Protect the private key separately. Never commit keys. Back up the key and test recovery before use. A lost key makes the contents inaccessible.
 
+    export IRONTRACE_INVENTORY_KEY=/protected/inventory.pub
     export IRONTRACE_KEY=/protected/recipient.key
     irontrace --workspace .irontrace-vault vault recipient.pem publisher.pem
-    irontrace --workspace .irontrace-vault inventory examples/assets.csv
+    irontrace --workspace .irontrace-vault inventory assets.csv assets.sig
     irontrace --workspace .irontrace-vault import reports.csv reports.sig
 
 Omit publisher.pem only when intentionally accepting unsigned reports. The certificate is checked by encrypting and decrypting a sample. Validate certificate identity separately. Snapshots and case contents use OpenSSL CMS with AES-256-GCM and RSA-OAEP. Filenames, case names, mode, signatures, public keys, event times, original input files, terminal output, exports and external manifests are outside encryption. Local processes with access to the private key can decrypt the data. Encryption does not establish who wrote a file.

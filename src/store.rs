@@ -58,6 +58,7 @@ pub struct Snapshot {
     pub assets: Vec<Row>,
     pub reports: Vec<Row>,
     pub n: usize,
+    pub inventory_verified: bool,
 }
 impl Store {
     pub fn path(&self, n: usize) -> PathBuf {
@@ -118,7 +119,15 @@ impl Store {
         let mode = read(self.0.join("mode"))?;
         if !matches!(
             mode.as_str(),
-            "signed" | "demo" | "local" | "vault" | "vault-signed"
+            "signed"
+                | "demo"
+                | "local"
+                | "vault"
+                | "vault-signed"
+                | "vault-auth"
+                | "vault-auth-signed"
+                | "auth"
+                | "auth-signed"
         ) || (mode.ends_with("signed") != self.0.join("key.pem").exists())
             || (mode.starts_with("vault") != self.0.join("recipient.pem").exists())
         {
@@ -126,12 +135,50 @@ impl Store {
         }
         Ok(mode)
     }
+    pub fn inventory_key(&self) -> Result<Option<PathBuf>> {
+        let required = self.mode()?.split('-').any(|part| part == "auth");
+        Self::external_key(&self.0, required)
+    }
+    pub fn external_key(root: &Path, required: bool) -> Result<Option<PathBuf>> {
+        let Some(value) = std::env::var_os("IRONTRACE_INVENTORY_KEY") else {
+            if required {
+                return Err(
+                    "set IRONTRACE_INVENTORY_KEY to the inventory signer's external public key"
+                        .into(),
+                );
+            }
+            return Ok(None);
+        };
+        let path = PathBuf::from(value);
+        if !path.is_absolute()
+            || (root.exists() && path.canonicalize()?.starts_with(root.canonicalize()?))
+        {
+            return Err("use an absolute inventory public key path outside the workspace".into());
+        }
+        let pem = read(&path)?;
+        if !pem.trim().starts_with("-----BEGIN PUBLIC KEY-----") || pem.contains("PRIVATE KEY") {
+            return Err("expected an inventory signing public key".into());
+        }
+        Ok(Some(path))
+    }
     fn rows(&self, p: &Path, name: &str, intel: bool) -> Result<Vec<Row>> {
         let file = p.join(name);
+        let signature = p.join(if intel { "reports.sig" } else { "assets.sig" });
         if !file.try_exists()? {
+            if signature.try_exists()? {
+                return Err("signature without data".into());
+            }
             return Ok(vec![]);
         }
         let text = self.entry(&file)?;
+        if !intel {
+            if let Some(key) = self.inventory_key()? {
+                crate::vault::verify(&key, &signature, text.as_bytes())
+                    .map_err(|_| "inventory signature missing or invalid")?;
+            } else if signature.try_exists()? {
+                return Err("set IRONTRACE_INVENTORY_KEY to verify this inventory".into());
+            }
+        }
         if intel && self.signed()? {
             crate::vault::verify(
                 &self.0.join("key.pem"),
@@ -145,6 +192,7 @@ impl Store {
         if n == 0 {
             return Ok(Snapshot {
                 n,
+                inventory_verified: false,
                 assets: vec![],
                 reports: vec![],
             });
@@ -175,6 +223,7 @@ impl Store {
         }
         Ok(Snapshot {
             n,
+            inventory_verified: p.join("assets.csv").is_file() && self.inventory_key()?.is_some(),
             assets: self.rows(&p, "assets.csv", false)?,
             reports: self.rows(&p, "reports.csv", true)?,
         })
@@ -198,6 +247,14 @@ impl Store {
                 } else if n > 0 && old.exists() {
                     create(tmp.join(name), &bytes(&old, 17_000_000)?)?
                 }
+            }
+            if tmp.join("assets.csv").exists() && self.inventory_key()?.is_some() {
+                let sig = if assets.is_some() {
+                    PathBuf::from(signature.ok_or("inventory requires a detached signature")?)
+                } else {
+                    self.path(n).join("assets.sig")
+                };
+                create(tmp.join("assets.sig"), &bytes(&sig, 16384)?)?;
             }
             if self.signed()? && tmp.join("reports.csv").exists() {
                 let sig = if intel.is_some() {

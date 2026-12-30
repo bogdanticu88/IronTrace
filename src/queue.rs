@@ -41,6 +41,7 @@ pub fn browse(snapshot: &Snapshot) -> Result<()> {
         return Err("load an inventory and reports first".into());
     }
     let all = assess(&snapshot.assets, &snapshot.reports)?;
+    let missing = view::unmatched(&snapshot.assets, &snapshot.reports).len();
     let tty = io::stdout().is_terminal() && std::env::var("TERM").is_ok_and(|s| s != "dumb");
     let mut search = String::new();
     let mut page = 0usize;
@@ -63,6 +64,7 @@ pub fn browse(snapshot: &Snapshot) -> Result<()> {
             pages,
             if search.is_empty() { "all" } else { &search }
         );
+        view::show_limits(snapshot, missing);
         println!("      STATUS     ASSET         ISSUE               PRODUCT           SITE");
         let visible = &hits[page * PAGE..hits.len().min((page + 1) * PAGE)];
         for (i, f) in visible.iter().enumerate() {

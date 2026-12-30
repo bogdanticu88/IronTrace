@@ -43,10 +43,11 @@ impl Store {
                 create(target.0.join("recipient.pem"), pem.as_bytes())?;
                 create(
                     target.0.join("mode"),
-                    if self.signed()? {
-                        b"vault-signed"
-                    } else {
-                        b"vault"
+                    match (self.inventory_key()?.is_some(), self.signed()?) {
+                        (true, true) => b"vault-auth-signed",
+                        (true, false) => b"vault-auth",
+                        (false, true) => b"vault-signed",
+                        (false, false) => b"vault",
                     },
                 )?;
                 if self.signed()? {

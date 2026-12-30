@@ -228,7 +228,7 @@ fn help_offline() {
 #[test]
 fn vault_round_trip() {
     let lab = Lab::new("vault");
-    for id in ["one", "two"] {
+    for id in ["one", "two", "signer"] {
         let out = Command::new("openssl")
             .current_dir(&lab.0)
             .args([
@@ -250,10 +250,30 @@ fn vault_round_trip() {
             .unwrap();
         assert!(out.status.success());
     }
+    let public = lab.0.join("inventory.pub");
+    let sig = lab.0.join("inventory.sig");
+    assert!(Command::new("openssl")
+        .args(["pkey", "-in"])
+        .arg(lab.0.join("signer"))
+        .args(["-pubout", "-out"])
+        .arg(&public)
+        .status()
+        .unwrap()
+        .success());
+    assert!(Command::new("openssl")
+        .args(["dgst", "-sha256", "-sign"])
+        .arg(lab.0.join("signer"))
+        .arg("-out")
+        .arg(&sig)
+        .arg("examples/assets.csv")
+        .status()
+        .unwrap()
+        .success());
     let root = lab.0.join("store");
     let run = |key: &str, args: &[&str], ok: bool| {
         let o = Command::new(env!("CARGO_BIN_EXE_irontrace"))
             .env("IRONTRACE_KEY", lab.0.join(key))
+            .env("IRONTRACE_INVENTORY_KEY", &public)
             .env("IRONTRACE_NEW_KEY", lab.0.join("two"))
             .arg("--workspace")
             .arg(&root)
@@ -273,7 +293,17 @@ fn vault_round_trip() {
         &["vault", lab.0.join("one.pem").to_str().unwrap()],
         true,
     );
-    run("one", &["inventory", "examples/assets.csv"], true);
+    run("one", &["inventory", "examples/assets.csv"], false);
+    run(
+        "one",
+        &["inventory", "examples/minimal.csv", sig.to_str().unwrap()],
+        false,
+    );
+    run(
+        "one",
+        &["inventory", "examples/assets.csv", sig.to_str().unwrap()],
+        true,
+    );
     run("one", &["import", "examples/reports.csv"], true);
     assert!(run("one", &["assess"], true).contains("CONFLICT"));
     run("two", &["assess"], false);
@@ -309,6 +339,7 @@ fn vault_round_trip() {
     for (key, ok) in [("one", false), ("two", true)] {
         let out = Command::new(env!("CARGO_BIN_EXE_irontrace"))
             .env("IRONTRACE_KEY", lab.0.join(key))
+            .env("IRONTRACE_INVENTORY_KEY", &public)
             .arg("--workspace")
             .arg(&copy)
             .args(["case", "show", "a"])
@@ -321,6 +352,45 @@ fn vault_round_trip() {
         );
     }
     let file = root.join("00000002/assets.csv");
+    let original = fs::read(&file).unwrap();
+    assert!(Command::new("openssl")
+        .args([
+            "cms",
+            "-encrypt",
+            "-binary",
+            "-aes-256-gcm",
+            "-outform",
+            "DER",
+            "-recip"
+        ])
+        .arg(root.join("recipient.pem"))
+        .args([
+            "-keyopt",
+            "rsa_padding_mode:oaep",
+            "-keyopt",
+            "rsa_oaep_md:sha256",
+            "-in",
+            "examples/minimal.csv",
+            "-out"
+        ])
+        .arg(&file)
+        .status()
+        .unwrap()
+        .success());
+    for command in ["doctor", "assess", "status"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_irontrace"))
+            .env("IRONTRACE_KEY", lab.0.join("one"))
+            .env("IRONTRACE_INVENTORY_KEY", &public)
+            .arg("--workspace")
+            .arg(&root)
+            .arg(command)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("inventory signature"));
+    }
+    fs::write(&file, original).unwrap();
+    run("one", &["doctor"], true);
     let mut data = fs::read(&file).unwrap();
     *data.last_mut().unwrap() ^= 1;
     fs::write(file, data).unwrap();
@@ -689,4 +759,85 @@ fn validate_outcomes() {
         fs::write(&file, invalid).unwrap();
         lab.call(&["validate", file.to_str().unwrap()], false);
     }
+}
+
+#[test]
+fn similar_names_stay_unmatched() {
+    let lab = Lab::new("unmatched");
+    lab.run(&["demo"]);
+    let input = lab.0.join("inventory.csv");
+    fs::write(&input,"id,vendor,product,version\nA,Aster,Relay 8,2.4\nB,Aster,Relay-8,2.4\nC,Aster,Relay 80,2.4\n").unwrap();
+    lab.run(&["inventory", input.to_str().unwrap()]);
+    let result = lab.run(&["assess", "--json"]);
+    assert!(result.contains(r#""unmatched_assets":["B","C"]"#));
+    assert!(result.contains(r#""inventory_verified":false"#));
+    assert_eq!(result.matches("CONFLICT").count(), 1);
+    let coverage = lab.run(&["coverage"]);
+    assert_eq!(coverage.matches("Check possible alias").count(), 1);
+    assert!(coverage.contains("Aster / Relay 8"));
+    assert!(lab.run(&["brief"]).contains("No product record for 2"));
+    assert!(lab.run(&["doctor"]).contains("origin unverified"));
+}
+
+#[test]
+fn external_inventory_policy() {
+    let lab = Lab::new("auth");
+    let public = lab.0.join("signer.pub");
+    let private = lab.0.join("signer.key");
+    let sig = lab.0.join("assets.sig");
+    let store = lab.0.join("store");
+    let openssl = |args: &[&str]| {
+        assert!(Command::new("openssl")
+            .current_dir(&lab.0)
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success())
+    };
+    fs::copy("examples/assets.csv", lab.0.join("assets.csv")).unwrap();
+    openssl(&[
+        "genpkey",
+        "-algorithm",
+        "RSA",
+        "-pkeyopt",
+        "rsa_keygen_bits:2048",
+        "-out",
+        "signer.key",
+    ]);
+    openssl(&["pkey", "-in", "signer.key", "-pubout", "-out", "signer.pub"]);
+    openssl(&[
+        "dgst",
+        "-sha256",
+        "-sign",
+        "signer.key",
+        "-out",
+        "assets.sig",
+        "assets.csv",
+    ]);
+    let run = |key: &std::path::Path, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_irontrace"))
+            .env("IRONTRACE_INVENTORY_KEY", key)
+            .arg("--workspace")
+            .arg(&store)
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    assert!(!run(&private, &["init"]));
+    assert!(run(&public, &["init"]));
+    assert!(run(
+        &public,
+        &["inventory", "examples/assets.csv", sig.to_str().unwrap()]
+    ));
+    assert!(run(&public, &["import", "examples/reports.csv"]));
+    assert!(run(&public, &["doctor"]));
+    lab.call(&["assess"], false);
+    fs::copy(&public, store.join("local.pub")).unwrap();
+    assert!(!run(&store.join("local.pub"), &["assess"]));
+    fs::write(store.join("mode"), "local").unwrap();
+    fs::remove_file(store.join("00000002/assets.sig")).unwrap();
+    assert!(!run(&public, &["assess"]));
 }

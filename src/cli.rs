@@ -15,7 +15,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("Start", "menu", "Browse the keyboard menu"),
     (
         "Data",
-        "inventory FILE.csv",
+        "inventory FILE.csv [SIG]",
         "Replace inventory after validation",
     ),
     (
@@ -195,6 +195,7 @@ pub fn help(topic: Option<&str>) -> Result<()> {
     );
     let hint = match topic {
         Some("inventory" | "assets") => concat!(
+            "  Signed      irontrace inventory assets.csv assets.sig (set IRONTRACE_INVENTORY_KEY)\n",
             "  Required    id,vendor,product\n",
             "  Optional    version,site,process,sector,owner,criticality,exposure\n",
             "  Aliases     alias_vendor and alias_product must appear together."
@@ -214,7 +215,7 @@ pub fn help(topic: Option<&str>) -> Result<()> {
             "  Example     irontrace combine review.csv regional.csv vendor.csv"
         ),
         Some("vault") => concat!(
-            "  Set IRONTRACE_KEY to the path of a separate RSA private key.\n",
+            "  Set IRONTRACE_INVENTORY_KEY to the external inventory public key.\n  Set IRONTRACE_KEY to the path of a separate RSA private key.\n",
             "  Provide its matching X.509 certificate and optionally a report verification key."
         ),
         Some("validate") => "  CSV fields: id,subject,status. Include every asset and finding. Use NONE for no finding.",

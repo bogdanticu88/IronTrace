@@ -1,4 +1,4 @@
-irontrace   /   OT intelligence     1.5.0-rc.1
+irontrace   /   OT intelligence     1.5.0-rc.2
 
   Start
     demo                            Create a fictional five-sector workspace
@@ -6,7 +6,7 @@ irontrace   /   OT intelligence     1.5.0-rc.1
     status                          Show the current snapshot and trust mode
     menu                            Browse the keyboard menu
   Data
-    inventory FILE.csv              Replace inventory after validation
+    inventory FILE.csv [SIG]        Replace inventory after validation
     import REPORTS.csv [SIG]        Replace the report set, verifying if pinned
     kev KEV.csv OUTPUT.csv          Convert a CISA KEV export for review
     assets [FILTER ...]             List equipment by site, sector or other fields

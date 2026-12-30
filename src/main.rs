@@ -103,8 +103,14 @@ fn run(store: &Store, args: &[String]) -> Result<()> {
             println!("All workspace files match the checkpoint")
         }
         "init" if a.len() <= 1 => {
+            let authenticated = Store::external_key(&store.0, false)?.is_some();
             store.init(
-                if a.is_empty() { "local" } else { "signed" },
+                match (authenticated, a.is_empty()) {
+                    (true, true) => "auth",
+                    (true, false) => "auth-signed",
+                    (false, true) => "local",
+                    (false, false) => "signed",
+                },
                 a.first().map(String::as_str),
             )?;
             println!(
@@ -135,10 +141,18 @@ fn run(store: &Store, args: &[String]) -> Result<()> {
             create(&a[1], csv.as_bytes())?;
             println!("Converted KEV. Review the output before importing it.")
         }
-        "inventory" if a.len() == 1 => {
+        "inventory" if (1..=2).contains(&a.len()) => {
+            if a.len() == 2 && store.inventory_key()?.is_none() {
+                return Err("set IRONTRACE_INVENTORY_KEY to verify inventory signatures".into());
+            }
             println!(
                 "Saved snapshot {}",
-                store.save(Some(&read(&a[0])?), None, None, "inventory")?
+                store.save(
+                    Some(&read(&a[0])?),
+                    None,
+                    a.get(1).map(String::as_str),
+                    "inventory"
+                )?
             )
         }
         "import" if (1..=2).contains(&a.len()) => {
@@ -201,6 +215,11 @@ fn workspace(store: &Store, cmd: &str, a: &[String], json: bool) -> Result<()> {
                     if store.signed()? { "required" } else { "off" },
                     if store.encrypted()? { "on" } else { "off" }
                 );
+                if store.inventory_key()?.is_some() {
+                    println!("Inventory signatures: required for every stored inventory.");
+                } else {
+                    println!("WARNING: Inventory origin unverified. Readability alone does not establish authenticity.");
+                }
                 println!("OS isolation and external checkpoint trust are not checked.");
             }
         }

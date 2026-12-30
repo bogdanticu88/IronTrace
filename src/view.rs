@@ -47,6 +47,7 @@ pub fn report(s: &Snapshot, cmd: &str, args: &[String], json: bool) -> Result<()
         return Err("no assets match the filters".into());
     }
     let findings = assess(&selected, &s.reports)?;
+    let missing = unmatched(&selected, &s.reports);
     if json {
         let rows = findings
             .iter()
@@ -66,9 +67,11 @@ pub fn report(s: &Snapshot, cmd: &str, args: &[String], json: bool) -> Result<()
             })
             .collect::<Vec<_>>();
         println!(
-            "{{\"snapshot\":{},\"assets\":{},\"findings\":[{}]}}",
+            "{{\"snapshot\":{},\"assets\":{},\"inventory_verified\":{},\"unmatched_assets\":[{}],\"findings\":[{}]}}",
             s.n,
             selected.len(),
+            s.inventory_verified,
+            missing.iter().map(|id|quote(id)).collect::<Vec<_>>().join(","),
             rows.join(",")
         );
         return Ok(());
@@ -79,6 +82,7 @@ pub fn report(s: &Snapshot, cmd: &str, args: &[String], json: bool) -> Result<()
         selected.len(),
         findings.len()
     );
+    show_limits(s, missing.len());
     if cmd == "explain" {
         let a = &selected[0];
         println!(
@@ -143,13 +147,58 @@ pub fn known(s: &str) -> &str {
         s
     }
 }
+pub fn unmatched<'a>(assets: &'a [Row], reports: &[Row]) -> Vec<&'a str> {
+    let products: BTreeSet<_> = reports.iter().map(key).collect();
+    assets
+        .iter()
+        .filter(|a| identities(a).is_disjoint(&products))
+        .map(|a| &a["id"])
+        .collect()
+}
+
+pub fn show_limits(s: &Snapshot, missing: usize) {
+    if !s.inventory_verified {
+        println!("  Inventory origin unverified. No inventory signature checked.");
+    }
+    if missing > 0 {
+        println!(
+            "  No product record for {missing} asset(s). Run 'irontrace coverage' to review gaps."
+        );
+    }
+}
+
+fn compact(name: &str) -> String {
+    name.chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '-' | '_' | '.'))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 pub fn coverage(s: &Snapshot) {
     let products: BTreeSet<_> = s.reports.iter().map(key).collect();
+    let mut candidates = BTreeMap::<_, BTreeSet<_>>::new();
+    for r in &s.reports {
+        let pair = (compact(&r["vendor"]), compact(&r["product"]));
+        if !pair.0.is_empty() && !pair.1.is_empty() {
+            candidates
+                .entry(pair)
+                .or_default()
+                .insert((&r["vendor"], &r["product"]));
+        }
+    }
     let mut count = 0;
     for a in &s.assets {
         let mut gaps = vec![];
         if identities(a).is_disjoint(&products) {
-            gaps.push("no product record")
+            gaps.push("no product record");
+            if let Some(names) = candidates.get(&(compact(&a["vendor"]), compact(&a["product"]))) {
+                for (vendor, product) in names.iter().take(3) {
+                    println!(
+                        "{:16} Check possible alias: {vendor} / {product} (unconfirmed)",
+                        &a["id"]
+                    );
+                }
+            }
         } else {
             count += 1
         }

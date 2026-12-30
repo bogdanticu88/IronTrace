@@ -65,6 +65,7 @@ impl Store {
         Ok(self.mode()?.ends_with("signed"))
     }
     pub fn init_vault(&self, certificate: &str, key: Option<&str>) -> Result<()> {
+        Self::external_key(&self.0, true)?;
         let cert = read(certificate)?;
         if !cert.trim().starts_with("-----BEGIN CERTIFICATE-----") || cert.contains("PRIVATE KEY") {
             return Err("expected a public X.509 certificate".into());
@@ -80,9 +81,9 @@ impl Store {
         )));
         staging.init(
             if key.is_some() {
-                "vault-signed"
+                "vault-auth-signed"
             } else {
-                "vault"
+                "vault-auth"
             },
             key,
         )?;
@@ -195,7 +196,7 @@ impl Store {
                 let entry = e?;
                 if !matches!(
                     entry.file_name().to_str(),
-                    Some("assets.csv" | "reports.csv" | "reports.sig" | "event")
+                    Some("assets.csv" | "assets.sig" | "reports.csv" | "reports.sig" | "event")
                 ) {
                     return Err("unexpected file in snapshot".into());
                 }
