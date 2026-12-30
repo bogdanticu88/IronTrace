@@ -1,0 +1,41 @@
+irontrace   /   OT intelligence     1.5.0-alpha.1
+
+  Start
+    demo                            Create a fictional five-sector workspace
+    init [PUBLIC.pem]               Start a local workspace or pin a signing key
+    status                          Show the current snapshot and trust mode
+    menu                            Browse the keyboard menu
+  Data
+    inventory FILE.csv              Replace inventory after validation
+    import REPORTS.csv [SIG]        Replace the report set, verifying if pinned
+    kev KEV.csv OUTPUT.csv          Convert a CISA KEV export for review
+    assets [FILTER ...]             List equipment by site, sector or other fields
+  Review
+    assess [FILTER ...]             Prioritise candidate matches
+    explain ASSET                   Show evidence and missing details
+    coverage                        List records needing inventory or source review
+    brief [FILTER ...]              Prepare an operator handover
+  Research
+    query [FILTER ...]              Search report fields
+    evidence SUBJECT                Group reports by declared origin
+    conflicts                       Show opposing claims with identical scope
+  History
+    history                         List snapshots and import events
+    diff [FROM TO]                  Compare IDs and revisions across snapshots
+    replay NUMBER                   Reassess the inventory and reports at a snapshot
+    timeline ID                     Trace changes to a report or subject
+  Cases
+    case new NAME                   Start an investigation
+    case add NAME REPORT            Link evidence at this snapshot
+    case note NAME TEXT             Record an analyst observation
+    case show NAME                  Print the case log
+  System
+    doctor                          Check stored files and pinned signatures
+    help [COMMAND]                  Show commands and examples
+    version                         Show the build version
+
+  First run    irontrace demo   →   irontrace assess   →   irontrace explain R-11
+  Workspace    irontrace --workspace DIR COMMAND    (default .irontrace)
+  Filters      site=North  'product~relay'  'published>=2026-01-01'
+  JSON         append --json to assess, assets, query or replay
+  Collection   irontrace-collect OUTPUT.csv    (separate network tool)

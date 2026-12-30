@@ -1,0 +1,16 @@
+[package]
+name = "irontrace"
+version = "1.5.0-alpha.1"
+edition = "2021"
+publish = false
+default-run = "irontrace"
+description = "Offline OT asset and threat intelligence correlation for engineers"
+repository = "https://github.com/bogdanticu88/IronTrace"
+
+[[bin]]
+name = "irontrace"
+path = "src/main.rs"
+
+[profile.release]
+strip = true
+lto = "thin"

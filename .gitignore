@@ -1,0 +1,13 @@
+/target/
+/.irontrace/
+/irontrace
+/irontrace-collect
+*.pem
+*.sig
+.DS_Store
+/workspaces/
+/*.csv
+*.key
+*.env
+.env
+/.irontrace-*/

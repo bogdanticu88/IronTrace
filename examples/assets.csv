@@ -1,0 +1,6 @@
+id,site,process,vendor,product,version,owner,criticality,exposure,sector
+R-11,North,Feeder protection,Aster,Relay 8,2.4,Protection team,essential,internal,Power
+D-22,Line 3,Conveyor motion,Birch,Drive 20,3.0,Line engineer,high,unknown,Manufacturing
+S-32,Terminal,Weighing,Cedar,Scale X,,Maintenance,normal,internal,Logistics
+B-17,Central,Ventilation,Elm,BMS 2,7.1,Facilities,high,external,Buildings
+P-07,East,Pressure monitoring,Aster,Monitor 5,1.0,Instrumentation,normal,unknown,Process
