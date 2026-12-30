@@ -13,7 +13,8 @@
       "id": "b",
       "type": "malware",
       "name": "Sample B",
-      "modified": "2026-02-03"
+      "modified": "2026-02-03",
+      "description": "Fictional test data. A lab review mentions Relay 8."
     },
     {
       "type": "relationship",
@@ -28,6 +29,19 @@
       "name": "Inactive",
       "revoked": true,
       "modified": "2026-02-03"
+    },
+    {
+      "id": "campaign-a",
+      "type": "campaign",
+      "name": "Fictional power incident",
+      "modified": "2026-02-05"
+    },
+    {
+      "type": "relationship",
+      "source_ref": "campaign-a",
+      "relationship_type": "attributed-to",
+      "target_ref": "a",
+      "modified": "2026-02-06"
     }
   ]
 }

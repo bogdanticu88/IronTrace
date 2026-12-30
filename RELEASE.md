@@ -1,4 +1,14 @@
-# IronTrace 1.5.1
+# IronTrace 1.6.0
+
+The new intel command combines snapshot changes, source support, operational context, evidence gaps and follow-up checks. Add an ICS catalogue to investigate historical campaign attributions and possible malware relevance. Use intel-html for a printable offline brief or append --json to intel for automation.
+
+No workspace migration is required. Existing records without reviewed context or operational consequences show gaps. The optional catalogue is separate from signed workspace data. Use IRONTRACE_CATALOG_SHA256 to pin an approved copy. Keyword matches do not establish targeting or compromise.
+
+The Mac archive includes fictional examples in examples/intelligence.html and examples/catalog.csv. The Apple Silicon binaries have no Developer ID signature or notarisation.
+
+## Previous release
+
+### IronTrace 1.5.1
 
 This patch fixes six issues reported against 1.5.0. No workspace migration is required.
 

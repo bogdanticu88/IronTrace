@@ -1085,3 +1085,159 @@ fn readable_diagnostics() {
     let unsafe_arg = lab.call(&["bad\x1b[2J"], false);
     assert!(!unsafe_arg.contains('\x1b'));
 }
+
+#[test]
+fn intelligence_brief_links_evidence_without_claiming_activity() {
+    let lab = Lab::new("intel");
+    lab.run(&["demo"]);
+    let catalog = lab.0.join("catalog.csv");
+    let path = catalog.to_str().unwrap();
+    lab.run(&["catalog", "examples/ics.json", path]);
+    let output = lab.run(&["intel", path]);
+    for expected in [
+        "MATCH → CONFLICT",
+        "affected (reports 2, declared origins 1)",
+        "cites LAB-01",
+        "Event recording may be interrupted",
+        "campaign-a attributed-to a",
+        "MALWARE LEAD",
+        "Group A",
+        "Independent corroboration not established",
+        "do not establish local activity",
+    ] {
+        assert!(output.contains(expected), "{expected}: {output}");
+    }
+    assert!(!output.contains("CORROBORATED"));
+    let json = lab.run(&["intel", path, "1", "--json"]);
+    assert!(json.contains(r#""baseline":1"#));
+    assert!(json.contains(r#""catalog_pinned":false"#));
+    let hash = json
+        .split("\"catalog_sha256\":\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let pinned = || {
+        Command::new(env!("CARGO_BIN_EXE_irontrace"))
+            .env("IRONTRACE_CATALOG_SHA256", hash)
+            .arg("--workspace")
+            .arg(lab.0.join("store"))
+            .args(["intel", path, "--json"])
+            .output()
+            .unwrap()
+    };
+    assert!(pinned().status.success());
+    fs::write(catalog.as_path(), "altered").unwrap();
+    let result = pinned();
+    assert!(!result.status.success() && result.stdout.is_empty());
+}
+
+#[test]
+fn corroboration_needs_distinct_reviewed_roots_and_matching_scope() {
+    let lab = Lab::new("roots");
+    lab.run(&["demo"]);
+    let input = lab.0.join("claims.csv");
+    for (second, expected) in [
+        ("B,Y,review2,2.4,,def", true),
+        ("B,Y,review2,2.4,A1,def", false),
+        ("B,Y,review2,2.4,,abc", false),
+        ("a,Y,review2,2.4,,def", false),
+        ("B,x,review2,2.4,,def", false),
+        ("B,Y,,2.4,,def", false),
+        ("B,Y,review2,>=2,,def", false),
+    ] {
+        fs::write(&input,format!("id,subject,title,vendor,product,source,published,claim,origin,independence_group,review_ref,version,parent,input_sha256\nA1,S,T,Aster,Relay 8,Lab,2026-01-01,affected,A,X,review1,2.4,,abc\nB1,S,T,Aster,Relay 8,Team,2026-01-01,affected,{second}")).unwrap();
+        lab.run(&["import", input.to_str().unwrap()]);
+        assert_eq!(
+            lab.run(&["intel"]).contains("CORROBORATED"),
+            expected,
+            "{second}"
+        );
+    }
+}
+
+#[test]
+fn intel_distinguishes_reviewed_context_missing_refs_and_partial_words() {
+    let lab = Lab::new("context");
+    lab.run(&["demo"]);
+    let input = lab.0.join("asset.csv");
+    fs::write(&input,"id,vendor,product,sector,campaign_ids,malware_ids,context_source\nA,Aster,Relay 80,Empowered,campaign-a,b,Assessment-1\nB,Aster,Relay 80,Empowered,b,absent,Assessment-2").unwrap();
+    lab.run(&["inventory", input.to_str().unwrap()]);
+    let catalog = lab.0.join("index.csv");
+    lab.run(&["catalog", "examples/ics.json", catalog.to_str().unwrap()]);
+    let output = lab.run(&["intel", catalog.to_str().unwrap()]);
+    assert!(output.contains("Assessment-1") && output.contains("Group A"));
+    assert!(output.contains("missing or wrong type"));
+    assert!(!output.contains("MALWARE LEAD") && !output.contains("SECTOR LEAD"));
+}
+
+#[test]
+fn intel_utc_baseline_and_evidence_revisions() {
+    let lab = Lab::new("utc");
+    lab.run(&["demo"]);
+    fs::write(
+        lab.0.join("store/00000001/event"),
+        "86400 demo baseline   assets.csv reports.csv",
+    )
+    .unwrap();
+    let out = lab.run(&["intel", "-", "1970-01-02", "--json"]);
+    assert!(out.contains(r#""baseline":1"#) && out.contains("MATCH → CONFLICT"));
+    lab.call(&["intel", "-", "1970-01-01"], false);
+    lab.call(&["intel", "-", "2026-02-29"], false);
+    let revised = lab.0.join("revised.csv");
+    lab.run(&[
+        "revision",
+        "reports",
+        "2",
+        "examples/reports.csv",
+        revised.to_str().unwrap(),
+    ]);
+    lab.run(&["import", revised.to_str().unwrap()]);
+    assert!(lab.run(&["intel"]).contains("0 changed findings"));
+    fs::write(
+        &revised,
+        include_str!("../examples/reports.csv").replace("Lab bulletin A", "Corrected bulletin"),
+    )
+    .unwrap();
+    lab.run(&["import", revised.to_str().unwrap()]);
+    assert!(lab
+        .run(&["intel"])
+        .contains("evidence or asset record revised"));
+}
+
+#[test]
+fn intel_html_is_inert_and_respects_pinning() {
+    let lab = Lab::new("intel-html");
+    lab.run(&["demo"]);
+    let raw = lab.0.join("claims.csv");
+    fs::write(
+        &raw,
+        include_str!("../examples/reports.csv").replace(
+            "Event recording",
+            "<script>alert(1)</script> Event recording",
+        ),
+    )
+    .unwrap();
+    lab.run(&["import", raw.to_str().unwrap()]);
+    let manifest = lab.0.join("approved");
+    lab.run(&["checkpoint", manifest.to_str().unwrap()]);
+    let dest = lab.0.join("brief.html");
+    let run = |file: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_irontrace"))
+            .env("IRONTRACE_CHECKPOINT", &manifest)
+            .arg("--workspace")
+            .arg(lab.0.join("store"))
+            .arg("intel-html")
+            .arg(file)
+            .output()
+            .unwrap()
+    };
+    assert!(run(&dest).status.success());
+    assert!(!run(&dest).status.success());
+    assert!(!run(&lab.0.join("store/brief.html")).status.success());
+    let html = fs::read_to_string(dest).unwrap();
+    assert!(html.contains("Checkpoint verified") && html.contains("default-src 'none'"));
+    assert!(html.contains("&lt;script&gt;") && !html.contains("<script>"));
+    assert!(html.contains("Feeder protection") && html.contains("LAB-01"));
+}

@@ -6,7 +6,7 @@ use crate::{
 };
 use std::{fmt::Write, path::Path};
 
-fn esc(text: &str) -> String {
+pub fn esc(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -14,15 +14,15 @@ fn esc(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-fn limit(html: &str) -> Result<()> {
+pub fn limit(html: &str) -> Result<()> {
     if html.len() > 32 * 1024 * 1024 {
         return Err("handover exceeds 32 MiB. Filter by site or process".into());
     }
     Ok(())
 }
 
-pub fn export(store: &Store, s: &Snapshot, args: &[String]) -> Result<()> {
-    let path = Path::new(&args[0]);
+pub fn destination<'a>(store: &Store, name: &'a str) -> Result<&'a Path> {
+    let path = Path::new(name);
     if path.extension().is_none_or(|x| x != "html") {
         return Err("choose a new .html file".into());
     }
@@ -33,6 +33,11 @@ pub fn export(store: &Store, s: &Snapshot, args: &[String]) -> Result<()> {
     if parent.canonicalize()?.starts_with(store.0.canonicalize()?) {
         return Err("save the handover outside the workspace".into());
     }
+    Ok(path)
+}
+
+pub fn export(store: &Store, s: &Snapshot, args: &[String]) -> Result<()> {
+    let path = destination(store, &args[0])?;
     let selected: Vec<_> = select(&s.assets, &args[1..])?
         .into_iter()
         .cloned()
@@ -90,6 +95,11 @@ pub fn export(store: &Store, s: &Snapshot, args: &[String]) -> Result<()> {
             write!(html,"<article><h3><span>{}</span> {} &nbsp; {}</h3>
             <div class='meta'>{} {} &nbsp; / &nbsp; Firmware {} &nbsp; / &nbsp; {} &nbsp; / &nbsp; {} &nbsp; / &nbsp; {}</div><p>{}</p>",
                 esc(f.subject),esc(&a["id"]),esc(&a["product"]),esc(&a["vendor"]),esc(&a["product"]),esc(known(&a["version"])),esc(known(&a["site"])),esc(known(&a["process"])),esc(known(&a["owner"])),esc(f.reason))?;
+            write!(
+                html,
+                "<div class='meta'>Source support · {}. Independence unverified.</div>",
+                esc(&crate::intel::support(f, &roots))
+            )?;
             for r in &f.evidence {
                 write!(
                     html,
@@ -105,6 +115,7 @@ pub fn export(store: &Store, s: &Snapshot, args: &[String]) -> Result<()> {
                     esc(&r["summary"])
                 )?;
                 for (field, title) in [
+                    ("impact", "Reported possible impact"),
                     ("configuration", "Configuration"),
                     ("reported_range", "Reported range"),
                     ("publisher_status", "Publisher status"),

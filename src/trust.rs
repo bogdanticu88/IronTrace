@@ -37,10 +37,10 @@ fn baseline(path: &Path, store: &Store) -> Result<String> {
 
 fn allowed(cmd: &str, args: &[String]) -> bool {
     match cmd {
-        "handover" | "preflight" | "menu" | "status" | "assets" | "validate" | "assess"
-        | "explain" | "coverage" | "brief" | "queue" | "lookup" | "query" | "evidence"
-        | "conflicts" | "freshness" | "history" | "diff" | "replay" | "timeline" | "changes"
-        | "verify" | "doctor" | "restore" | "rekey" => true,
+        "intel" | "intel-html" | "handover" | "preflight" | "menu" | "status" | "assets"
+        | "validate" | "assess" | "explain" | "coverage" | "brief" | "queue" | "lookup"
+        | "query" | "evidence" | "conflicts" | "freshness" | "history" | "diff" | "replay"
+        | "timeline" | "changes" | "verify" | "doctor" | "restore" | "rekey" => true,
         "case" => args.first().is_some_and(|arg| arg == "show"),
         _ => false,
     }

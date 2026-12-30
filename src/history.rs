@@ -6,7 +6,7 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-fn day(s: &str) -> Result<i64> {
+pub fn day(s: &str) -> Result<i64> {
     if !date(s) {
         return Err("expected YYYY-MM-DD".into());
     }

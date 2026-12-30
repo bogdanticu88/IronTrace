@@ -1,8 +1,8 @@
 # IronTrace
 
-IronTrace compares an OT inventory with security advisories. It shows which assets need review, when sources disagree and what changed between imports. The Rust CLI runs offline. A separate collector downloads public intelligence.
+IronTrace builds an offline intelligence brief from an OT inventory, security advisories and an optional ATT&CK for ICS catalogue. It links findings to operational processes, traces repeated claims to their origins and shows what changed since a previous review. The Rust CLI runs offline. A separate collector downloads public intelligence.
 
-**1.5.1** is the offline analyst CLI for macOS and Linux. It uses supplied inventory and advisory files. It does not discover equipment, monitor network traffic or issue device commands.
+**1.6.0** is the offline analyst CLI for macOS and Linux. It uses supplied inventory and advisory files. It does not discover equipment, monitor network traffic or issue device commands.
 
 [MIT licence](LICENSE) · [Release notes](RELEASE.md) · [Command inventory](COMMANDS.txt) · [Controlled deployment](TRUST.md) · [Security and recovery](SECURITY.md)
 
@@ -22,6 +22,7 @@ For the macOS binary package, open Start.command or run the following from the e
 Start in a directory with no existing .irontrace workspace.
 
     irontrace demo
+    irontrace intel
     irontrace assess
     irontrace explain R-11
     irontrace evidence SIM-100
@@ -36,6 +37,43 @@ In the first snapshot two publications link to the same original bulletin. A sec
 Run irontrace for the menu, type /report to search commands, or enter a number. The menu takes one filter at a time. Use the shell to combine filters. [COMMANDS.txt](COMMANDS.txt) lists the commands. Run irontrace help import for the input format.
 
 Open shift.html in a browser to read or print the handover. The page has no scripts or external resources. It groups findings by status, shows source records and declared origins, and lists assets without a matching product. Use a filter such as `irontrace handover north.html site=North` to limit the scope. Treat every export as sensitive plaintext.
+
+## Prepare an intelligence brief
+
+The binary package includes a fictional catalogue and a printable example in examples/intelligence.html. From a source checkout, generate the catalogue once with `irontrace catalog examples/ics.json examples/catalog.csv`. The conversion requires jq or the isolated parser. Then run the following against the demo.
+
+    irontrace intel examples/catalog.csv
+    irontrace intel examples/catalog.csv 1 --json
+    irontrace intel-html research.html examples/catalog.csv 1
+
+Look at R-11. Two reports claim the relay is affected, but one cites the other. The opposing report comes from a second lab. The brief keeps the conflict visible, identifies feeder protection as the process under review and names the source of the reported recording interruption. The catalogue links a fictional campaign to a group. That relationship does not establish local activity.
+
+For routine work use the catalogue from `prepare`. The following examples compare the latest workspace with the last saved snapshot through yesterday UTC or through a specified UTC date. Use a dash when omitting the catalogue.
+
+    irontrace intel review/catalog.csv yesterday
+    irontrace intel - 2026-03-31 --json
+    irontrace intel-html daily.html review/catalog.csv yesterday
+
+With no baseline argument, the immediately preceding snapshot is used if it contains both tables. An explicit baseline must be available and complete. A date selects the last snapshot on or before that date. If it selects today's latest saved snapshot, the comparison has zero changes. Dates refer to imports, not publication times. Changes include new findings, changed statuses, revised evidence and disappeared findings. Disappearance is not proof of remediation. Changes to row order, revision numbers or input digests alone do not count. Historical catalogue editions are not stored or compared.
+
+### How to interpret the brief
+
+| Item | Basis for inclusion |
+| --- | --- |
+| SUPPORT | Counts publications and declared root origins per claim. A citation inherits its parent's origin. |
+| CORROBORATED | Two primary records agree on a claim and exact scope, have different declared origins and independence groups, and each carries an analyst review reference. A repeated input digest cannot count twice. This relies on the quality of the supplied review. |
+| POSSIBLE IMPACT | The report's optional impact field paired with the local process. No consequence is inferred from criticality alone. |
+| SECTOR LEAD | A sector phrase appears in a campaign or group name or summary. This is a research lead, not confirmed targeting. |
+| MALWARE LEAD | A product or technology phrase appears in a malware name or summary. Confirm the exact model and configuration separately. |
+| REFERENCE | An inventory reference has a matching catalogue ID and type plus a nonempty context_source. |
+| ATTRIBUTION | The catalogue explicitly links a campaign to a group. Attribution applies only to that campaign. |
+| GAP | Missing firmware, process, owner, coverage, supporting evidence or context. |
+
+Optional report columns are `impact`, `independence_group` and `review_ref`. Assign one group to all publications based on the same research, and use review_ref for the supporting review record. A repost with a parent never supplies independent corroboration. Verify these fields before signing. An unsigned input can make unsupported declarations.
+
+Inventory fields `technology`, `campaign_ids`, `actor_ids` and `malware_ids` accept pipe-separated values. For explicit IDs, include `context_source` identifying the review that linked the equipment to the record. Use the IDs printed by lookup. Automatic leads use case-insensitive whole phrases after punctuation normalisation. They can miss synonyms or pick up incidental mentions. Generic terms such as PLC and HMI are skipped. The indexed summaries are shortened to 1,500 characters. Catalogue leads cannot alter the assessed status.
+
+Treat text, HTML and JSON exports as sensitive plaintext. The catalogue is external to the workspace. Its digest is printed in the brief. Set `IRONTRACE_CATALOG_SHA256` to an independently approved hexadecimal SHA-256 digest to require that exact catalogue on every intel and intel-html invocation. A mismatch or omitted file stops generation. Checkpoint verification alone does not authenticate the catalogue.
 
 ## Load a different site
 

@@ -1,10 +1,10 @@
 use crate::{data::Row, engine::*, store::Snapshot, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
-fn quote(s: &str) -> String {
+pub fn quote(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
-fn object(r: &Row) -> String {
+pub fn object(r: &Row) -> String {
     format!(
         "{{{}}}",
         r.0.iter()

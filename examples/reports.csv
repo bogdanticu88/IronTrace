@@ -1,7 +1,7 @@
-id,subject,title,vendor,product,version,source,origin,published,claim,summary,parent
-LAB-01,SIM-100,Relay event recording interruption,Aster,Relay 8,2.4,Lab bulletin A,Lab A,2026-01-02,affected,A simulated fault may interrupt event recording. Compare archived event logs with the maintenance record.,
-LAB-02,SIM-100,Relay event recording follow-up,Aster,Relay 8,2.4,Lab digest,,2026-01-04,affected,This digest repeats the original lab bulletin.,LAB-01
-LAB-03,SIM-100,Conflicting relay test,Aster,Relay 8,2.4,Independent lab B,Lab B,2026-01-06,unaffected,A second test disputes applicability. Obtain the exact test conditions.,
-LAB-04,SIM-202,Drive diagnostic display issue,Birch,Drive 20,,Lab C,Lab C,2026-01-07,review,The affected version list is incomplete.,
-LAB-05,SIM-303,Scale firmware advisory,Cedar,Scale X,1.0,Lab D,Lab D,2026-01-08,affected,Confirm firmware against the service record.,
-LAB-06,SIM-404,Building controls update,Elm,BMS 2,6.9,Lab E,Lab E,2026-01-09,affected,The bulletin covers only the named release.,
+id,subject,title,vendor,product,version,source,origin,published,claim,summary,impact,parent
+LAB-01,SIM-100,Relay event recording interruption,Aster,Relay 8,2.4,Lab bulletin A,Lab A,2026-01-02,affected,A simulated fault may interrupt event recording. Compare archived event logs with the maintenance record.,Event recording may be interrupted.,
+LAB-02,SIM-100,Relay event recording follow-up,Aster,Relay 8,2.4,Lab digest,,2026-01-04,affected,This digest repeats the original lab bulletin.,,LAB-01
+LAB-03,SIM-100,Conflicting relay test,Aster,Relay 8,2.4,Independent lab B,Lab B,2026-01-06,unaffected,A second test disputes applicability. Obtain the exact test conditions.,,
+LAB-04,SIM-202,Drive diagnostic display issue,Birch,Drive 20,,Lab C,Lab C,2026-01-07,review,The affected version list is incomplete.,Diagnostic display may be unavailable.,
+LAB-05,SIM-303,Scale firmware advisory,Cedar,Scale X,1.0,Lab D,Lab D,2026-01-08,affected,Confirm firmware against the service record.,Scale readings may need manual verification.,
+LAB-06,SIM-404,Building controls update,Elm,BMS 2,6.9,Lab E,Lab E,2026-01-09,affected,The bulletin covers only the named release.,,

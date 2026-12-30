@@ -84,6 +84,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "prepare INPUT_DIR OUTPUT_DIR",
         "Validate and consolidate a feed delivery",
     ),
+    (
+        "Research",
+        "intel [CATALOG.csv] [FROM]",
+        "Summarise changes, process impact and evidence",
+    ),
+    (
+        "Research",
+        "intel-html FILE.html [CATALOG.csv] [FROM]",
+        "Print an offline intelligence brief",
+    ),
     ("Research", "query [FILTER ...]", "Search report fields"),
     (
         "Research",
@@ -204,7 +214,7 @@ pub fn help(topic: Option<&str>) -> Result<()> {
         "\n  First run    irontrace demo   →   irontrace assess   →   irontrace explain R-11
   Workspace    irontrace --workspace DIR COMMAND    (default .irontrace)
   Filters      site=North  'product~relay'  'published>=2026-01-01'
-  JSON         append --json to assess, assets, query or replay
+  JSON         append --json to assess, assets, query, intel or replay
   Collection   irontrace-collect [kev|ics|ssa-NNNNNN] OUTPUT
                irontrace-collect sync NEW_DIR kev ics ssa-104023"
     );
@@ -233,6 +243,7 @@ pub fn help(topic: Option<&str>) -> Result<()> {
             "  Set IRONTRACE_INVENTORY_KEY to the external inventory public key.\n  Set IRONTRACE_KEY to the path of a separate RSA private key.\n",
             "  Provide its matching X.509 certificate and optionally a report verification key."
         ),
+        Some("intel" | "intel-html") => "  Example     irontrace intel review/catalog.csv 2 --json. Use - to omit the catalogue. FROM accepts a snapshot, YYYY-MM-DD or yesterday (UTC).",
         Some("revision") => "  Example     irontrace revision reports 2 reports.csv reviewed.csv. TYPE is inventory or reports.",
         Some("handover") => "  Example     irontrace handover shift.html site=North. Use a protected output directory.",
         Some("preflight") => "  Requires vault encryption, signed and versioned inputs, external keys and a pinned checkpoint. See TRUST.md.",

@@ -1,4 +1,4 @@
-irontrace   /   OT intelligence     1.5.1
+irontrace   /   OT intelligence     1.6.0
 
   Start
     demo                            Create a fictional five-sector workspace
@@ -24,6 +24,8 @@ irontrace   /   OT intelligence     1.5.1
     lookup INDEX.csv TERM           Find actors, malware or campaigns
     prepare INPUT_DIR OUTPUT_DIR    Validate and consolidate a feed delivery
   Research
+    intel [CATALOG.csv] [FROM]      Summarise changes, process impact and evidence
+    intel-html FILE.html [CATALOG.csv] [FROM] Print an offline intelligence brief
     query [FILTER ...]              Search report fields
     evidence SUBJECT                Group reports by declared origin
     conflicts                       Show opposing claims with identical scope
@@ -58,6 +60,6 @@ irontrace   /   OT intelligence     1.5.1
   First run    irontrace demo   →   irontrace assess   →   irontrace explain R-11
   Workspace    irontrace --workspace DIR COMMAND    (default .irontrace)
   Filters      site=North  'product~relay'  'published>=2026-01-01'
-  JSON         append --json to assess, assets, query or replay
+  JSON         append --json to assess, assets, query, intel or replay
   Collection   irontrace-collect [kev|ics|ssa-NNNNNN] OUTPUT
                irontrace-collect sync NEW_DIR kev ics ssa-104023

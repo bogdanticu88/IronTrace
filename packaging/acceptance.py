@@ -48,6 +48,10 @@ with tempfile.TemporaryDirectory() as work:
     cli("preflight", error="deployment checks failed")
     env["IRONTRACE_CHECKPOINT"] = str(root / "baseline2")
     cli("preflight")
+    intel = json.loads(cli("intel", "-", "2", "--json"))
+    assert intel["baseline"] == 2 and intel["checkpoint_verified"]
+    assert intel["inventory_verified"] and intel["reports_verified"]
+    assert any(item["kind"] == "CHANGE" for item in intel["items"])
     result = json.loads(cli("assess", "--json"))
     assert result["inventory_verified"] and result["findings"][0]["status"] == "MATCH"
     cli("case", "new", "oops", error="read-only")

@@ -19,6 +19,8 @@ cp README.md SECURITY.md TRUST.md RELEASE.md LICENSE COMMANDS.txt "$root/"
 cp examples/assets.csv examples/reports.csv examples/minimal.csv examples/expected.csv examples/ics.json examples/single.json examples/advisory.json "$root/examples/"
 "$root/bin/irontrace" --workspace "$stage/demo" demo >/dev/null
 "$root/bin/irontrace" --workspace "$stage/demo" handover "$root/examples/shift.html" >/dev/null
+"$root/bin/irontrace" catalog examples/ics.json "$root/examples/catalog.csv" >/dev/null
+"$root/bin/irontrace" --workspace "$stage/demo" intel-html "$root/examples/intelligence.html" "$root/examples/catalog.csv" >/dev/null
 cd "$root"
 cat > Start.command <<'START'
 #!/bin/sh
@@ -48,6 +50,8 @@ bin/irontrace validate examples/expected.csv
 bin/irontrace changes
 bin/irontrace handover check.html
 cmp examples/shift.html check.html
+bin/irontrace intel-html research.html examples/catalog.csv
+cmp examples/intelligence.html research.html
 bin/irontrace help > check.txt
 cmp COMMANDS.txt check.txt
 cp "$stage/release.zip" "$out"

@@ -11,6 +11,7 @@ mod feeds;
 mod firmware;
 mod handover;
 mod history;
+mod intel;
 mod isolation;
 mod queue;
 mod recovery;
@@ -79,8 +80,8 @@ fn run(store: &Store, args: &[String]) -> Result<()> {
     let json = rest.last().is_some_and(|s| s == "--json");
     let a = if json { &rest[..rest.len() - 1] } else { rest };
     let cmd = cmd.as_str();
-    if json && !matches!(cmd, "assess" | "query" | "assets" | "replay") {
-        return Err("JSON is available for assess, query, assets and replay".into());
+    if json && !matches!(cmd, "assess" | "query" | "assets" | "replay" | "intel") {
+        return Err("JSON is available for assess, query, assets, replay and intel".into());
     }
     if a == ["--help"] || a == ["-h"] {
         return cli::help(Some(cmd));
@@ -257,6 +258,10 @@ fn inspect(store: &Store, s: &Snapshot, cmd: &str, a: &[String], json: bool) -> 
             s.assets.len(),
             s.reports.len()
         ),
+        "intel" if a.len() <= 2 => intel::run(store, s, a, json, None)?,
+        "intel-html" if (1..=3).contains(&a.len()) => {
+            intel::run(store, s, &a[1..], false, Some(&a[0]))?
+        }
         "handover" if !a.is_empty() => handover::export(store, s, a)?,
         "preflight" if a.is_empty() => preflight(store, s)?,
         "validate" if a.len() == 1 => validate::check(s, &read(&a[0])?)?,

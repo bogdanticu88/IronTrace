@@ -149,7 +149,7 @@ pub fn catalog(file: &str, dest: &str) -> Result<()> {
     Ok(())
 }
 
-fn catalog_rows(csv: &str) -> Result<Vec<Row>> {
+pub fn catalog_rows(csv: &str) -> Result<Vec<Row>> {
     let rows = data::parse(&format!("{csv}\n"), &["id", "kind", "name", "modified"])?;
     let mut nodes = BTreeMap::new();
     for r in &rows {

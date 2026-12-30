@@ -67,5 +67,9 @@ with tempfile.TemporaryDirectory() as work:
     assert found and {r["subject"] for r in found} == {i["cve"] for i in issues}
     assert all(r["status"] == "REVIEW" for r in found)
     assert run("brief").count("Configuration:") == sum(claims.values())
+    brief = json.loads(run("intel", review / "catalog.csv", "--json"))
+    assert brief["catalog_sha256"] == digest(review / "catalog.csv")
+    assert len([r for r in brief["items"] if r["kind"] == "REVIEW"]) == len(found)
+    assert not any(r["kind"] == "CORROBORATED" for r in brief["items"])
     run("doctor")
     print(f"{len(reports)} claims, {len(catalog)} catalogue rows, {len(found)} review items")
