@@ -8,22 +8,28 @@ use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 pub fn read(p: impl AsRef<Path>) -> Result<String> {
-    let path = p.as_ref();
-    let mut text = String::new();
-    let file = fs::File::open(path).map_err(|e| format!("{} ({e})", path.display()))?;
-    if !file.metadata()?.is_file() {
-        return Err("expected a regular file".into());
+    Ok(String::from_utf8(bytes(p.as_ref(), 16_777_216)?)?)
+}
+pub fn bytes(path: &Path, limit: usize) -> Result<Vec<u8>> {
+    if !path
+        .symlink_metadata()
+        .map_err(|e| format!("{} ({e})", path.display()))?
+        .is_file()
+    {
+        return Err("expected a regular file, not a link".into());
     }
-    file.take(16_777_217).read_to_string(&mut text)?;
-    if text.len() > 16_777_216 {
-        return Err("file exceeds 16 MiB".into());
+    let mut content = Vec::new();
+    fs::File::open(path)?
+        .take(limit as u64 + 1)
+        .read_to_end(&mut content)?;
+    if content.len() > limit {
+        return Err("file exceeds allowed size".into());
     }
-    Ok(text)
+    Ok(content)
 }
 pub fn create(path: impl AsRef<Path>, bytes: &[u8]) -> Result<()> {
     let mut o = fs::OpenOptions::new();
@@ -61,18 +67,43 @@ impl Store {
         if !self.0.join("mode").is_file() {
             return Err("no workspace. Run 'irontrace demo' or 'irontrace init' here".into());
         }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if self.0.symlink_metadata()?.permissions().mode() & 0o077 != 0 {
+                return Err("workspace requires owner-only permissions".into());
+            }
+        }
+        if !self.0.symlink_metadata()?.is_dir() {
+            return Err("invalid workspace path".into());
+        }
+        self.mode()?;
+        let mut count = 0;
         let mut max = 0;
         for entry in fs::read_dir(&self.0)? {
-            let name = entry?.file_name();
+            let entry = entry?;
+            let name = entry.file_name();
             let s = name.to_string_lossy();
             if s.len() == 8 && s.bytes().all(|c| c.is_ascii_digit()) {
+                if !entry.file_type()?.is_dir() {
+                    return Err("invalid snapshot path".into());
+                }
+                count += 1;
                 max = max.max(s.parse()?)
             }
+        }
+        if count != max {
+            return Err("missing snapshot in history".into());
         }
         Ok(max)
     }
     pub fn init(&self, mode: &str, key: Option<&str>) -> Result<()> {
         let pubkey = key.map(read).transpose()?;
+        if pubkey.as_ref().is_some_and(|k| {
+            !k.trim().starts_with("-----BEGIN PUBLIC KEY-----") || k.contains("PRIVATE KEY")
+        }) {
+            return Err("expected a PEM public key".into());
+        }
         if self.0.exists() {
             return Err("workspace exists. Choose a new directory with --workspace".into());
         }
@@ -85,32 +116,44 @@ impl Store {
     }
     pub fn mode(&self) -> Result<String> {
         let mode = read(self.0.join("mode"))?;
-        if !matches!(mode.as_str(), "signed" | "demo" | "local")
-            || (mode != "signed" && self.0.join("key.pem").exists())
+        if !matches!(
+            mode.as_str(),
+            "signed" | "demo" | "local" | "vault" | "vault-signed"
+        ) || (mode.ends_with("signed") != self.0.join("key.pem").exists())
+            || (mode.starts_with("vault") != self.0.join("recipient.pem").exists())
         {
             return Err("invalid workspace mode".into());
         }
         Ok(mode)
     }
-    fn verify(&self, path: &Path) -> Result<()> {
-        if self.mode()? == "signed" && path.join("reports.csv").exists() {
-            let result = Command::new("openssl")
-                .args(["dgst", "-sha256", "-verify"])
-                .arg(self.0.join("key.pem"))
-                .arg("-signature")
-                .arg(path.join("reports.sig"))
-                .arg(path.join("reports.csv"))
-                .output()?;
-            if !result.status.success() {
-                return Err("report signature rejected. Check the pinned key and file".into());
-            }
+    fn rows(&self, p: &Path, name: &str, intel: bool) -> Result<Vec<Row>> {
+        let file = p.join(name);
+        if !file.try_exists()? {
+            return Ok(vec![]);
         }
-        Ok(())
+        let text = self.entry(&file)?;
+        if intel && self.signed()? {
+            crate::vault::verify(
+                &self.0.join("key.pem"),
+                &p.join("reports.sig"),
+                text.as_bytes(),
+            )?
+        }
+        table(&text, intel)
     }
     pub fn load(&self, n: usize) -> Result<Snapshot> {
+        if n == 0 {
+            return Ok(Snapshot {
+                n,
+                assets: vec![],
+                reports: vec![],
+            });
+        }
         let p = self.path(n);
         if n > 0 {
-            self.verify(&p)?;
+            if !p.symlink_metadata()?.is_dir() {
+                return Err("invalid snapshot".into());
+            }
             let event = read(p.join("event"))?;
             for filename in ["assets.csv", "reports.csv"] {
                 if event.contains(filename) && !p.join(filename).is_file() {
@@ -118,17 +161,10 @@ impl Store {
                 }
             }
         }
-        let rows = |name: &str, intel| -> Result<Vec<Row>> {
-            let f = p.join(name);
-            if n == 0 || !f.exists() {
-                return Ok(vec![]);
-            }
-            table(&read(f)?, intel)
-        };
         Ok(Snapshot {
             n,
-            assets: rows("assets.csv", false)?,
-            reports: rows("reports.csv", true)?,
+            assets: self.rows(&p, "assets.csv", false)?,
+            reports: self.rows(&p, "reports.csv", true)?,
         })
     }
     pub fn save(
@@ -139,19 +175,19 @@ impl Store {
         event: &str,
     ) -> Result<usize> {
         let n = self.latest()?;
-        self.load(n)?;
+        let last = crate::data::revision(&self.load(n)?.reports)?;
         let tmp = self.0.join(format!(".stage-{}", std::process::id()));
         mkdir(&tmp)?;
         let commit = || -> Result<()> {
             for (name, input) in [("assets.csv", assets), ("reports.csv", intel)] {
                 let old = self.path(n).join(name);
                 if let Some(data) = input {
-                    create(tmp.join(name), data.as_bytes())?
+                    create(tmp.join(name), &self.encode(data.as_bytes())?)?
                 } else if n > 0 && old.exists() {
-                    create(tmp.join(name), read(old)?.as_bytes())?
+                    create(tmp.join(name), &bytes(&old, 17_000_000)?)?
                 }
             }
-            if self.mode()? == "signed" && tmp.join("reports.csv").exists() {
+            if self.signed()? && tmp.join("reports.csv").exists() {
                 let sig = if intel.is_some() {
                     PathBuf::from(
                         signature.ok_or("signed workspace requires a detached signature")?,
@@ -162,14 +198,16 @@ impl Store {
                 if fs::metadata(&sig)?.len() > 16384 {
                     return Err("invalid signature size".into());
                 }
-                create(tmp.join("reports.sig"), &fs::read(sig)?)?;
+                create(tmp.join("reports.sig"), &bytes(&sig, 16384)?)?;
             }
-            self.verify(&tmp)?;
-            for (name, is_intel) in [("assets.csv", false), ("reports.csv", true)] {
-                let f = tmp.join(name);
-                if f.exists() {
-                    table(&read(f)?, is_intel)?;
-                }
+            self.rows(&tmp, "assets.csv", false)?;
+            let rows = self.rows(&tmp, "reports.csv", true)?;
+            if intel.is_some()
+                && self.signed()?
+                && last.is_some()
+                && crate::data::revision(&rows)? <= last
+            {
+                return Err("report revision must advance the previous signed revision".into());
             }
             let files = ["assets.csv", "reports.csv"]
                 .into_iter()

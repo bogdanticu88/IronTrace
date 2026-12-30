@@ -1,4 +1,4 @@
-irontrace   /   OT intelligence     1.5.0-alpha.1
+irontrace   /   OT intelligence     1.5.0-alpha.2
 
   Start
     demo                            Create a fictional five-sector workspace
@@ -15,20 +15,31 @@ irontrace   /   OT intelligence     1.5.0-alpha.1
     explain ASSET                   Show evidence and missing details
     coverage                        List records needing inventory or source review
     brief [FILTER ...]              Prepare an operator handover
+  Feeds
+    csaf OUT.csv FILE.json          Convert CSAF product claims
+    combine OUT.csv A.csv B.csv     Merge report sets with unique IDs
+    catalog ICS.json OUT.csv        Index ATT&CK for ICS
+    lookup INDEX.csv TERM           Find actors, malware or campaigns
   Research
     query [FILTER ...]              Search report fields
     evidence SUBJECT                Group reports by declared origin
     conflicts                       Show opposing claims with identical scope
+    freshness [DAYS] [DATE]         Review source age against a threshold
   History
     history                         List snapshots and import events
     diff [FROM TO]                  Compare IDs and revisions across snapshots
     replay NUMBER                   Reassess the inventory and reports at a snapshot
     timeline ID                     Trace changes to a report or subject
+    changes [FROM TO]               Compare assessment outcomes
   Cases
     case new NAME                   Start an investigation
     case add NAME REPORT            Link evidence at this snapshot
     case note NAME TEXT             Record an analyst observation
     case show NAME                  Print the case log
+  Integrity
+    vault CERT.pem [PUBLIC.pem]     Encrypt new workspace data
+    checkpoint FILE                 Write external SHA-256 manifest
+    verify FILE                     Compare workspace to a trusted manifest
   System
     doctor                          Check stored files and pinned signatures
     help [COMMAND]                  Show commands and examples
@@ -38,4 +49,4 @@ irontrace   /   OT intelligence     1.5.0-alpha.1
   Workspace    irontrace --workspace DIR COMMAND    (default .irontrace)
   Filters      site=North  'product~relay'  'published>=2026-01-01'
   JSON         append --json to assess, assets, query or replay
-  Collection   irontrace-collect OUTPUT.csv    (separate network tool)
+  Collection   irontrace-collect [kev|ics|ssa-NNNNNN] OUTPUT    (separate network tool)

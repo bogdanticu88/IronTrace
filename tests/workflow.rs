@@ -224,3 +224,313 @@ fn help_offline() {
         assert!(lab.run(&["help", cmd]).contains(cmd));
     }
 }
+
+#[test]
+fn vault_round_trip() {
+    let lab = Lab::new("vault");
+    for id in ["one", "two"] {
+        let out = Command::new("openssl")
+            .current_dir(&lab.0)
+            .args([
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-subj",
+                "/CN=Test",
+                "-keyout",
+                id,
+                "-out",
+                &format!("{id}.pem"),
+                "-days",
+                "1",
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    }
+    let root = lab.0.join("store");
+    let run = |key: &str, args: &[&str], ok: bool| {
+        let o = Command::new(env!("CARGO_BIN_EXE_irontrace"))
+            .env("IRONTRACE_KEY", lab.0.join(key))
+            .arg("--workspace")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            o.status.success(),
+            ok,
+            "{args:?} {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8(o.stdout).unwrap()
+    };
+    run(
+        "one",
+        &["vault", lab.0.join("one.pem").to_str().unwrap()],
+        true,
+    );
+    run("one", &["inventory", "examples/assets.csv"], true);
+    run("one", &["import", "examples/reports.csv"], true);
+    assert!(run("one", &["assess"], true).contains("CONFLICT"));
+    run("two", &["assess"], false);
+    run("one", &["case", "new", "a"], true);
+    run("one", &["case", "note", "a", "private observation"], true);
+    assert!(run("one", &["case", "show", "a"], true).contains("private observation"));
+    for (file, needle) in [
+        ("case-a.txt", "private observation"),
+        ("00000002/assets.csv", "Feeder"),
+        ("00000002/reports.csv", "LAB-01"),
+    ] {
+        assert!(!String::from_utf8_lossy(&fs::read(root.join(file)).unwrap()).contains(needle))
+    }
+    let file = root.join("00000002/assets.csv");
+    let mut data = fs::read(&file).unwrap();
+    *data.last_mut().unwrap() ^= 1;
+    fs::write(file, data).unwrap();
+    run("one", &["assess"], false);
+}
+
+#[test]
+fn checkpoint_detects_edits() {
+    let lab = Lab::new("integrity");
+    lab.run(&["demo"]);
+    let p = lab.0.join("trusted");
+    let dest = p.to_str().unwrap();
+    lab.run(&["checkpoint", dest]);
+    lab.run(&["verify", dest]);
+    fs::write(
+        lab.0.join("store/00000001/assets.csv"),
+        "id,vendor,product\nX,Y,Z",
+    )
+    .unwrap();
+    lab.call(&["verify", dest], false);
+}
+
+#[test]
+fn missing_history() {
+    let lab = Lab::new("missing");
+    lab.run(&["demo"]);
+    fs::rename(lab.0.join("store/00000001"), lab.0.join("earlier")).unwrap();
+    lab.call(&["status"], false);
+}
+
+#[test]
+fn csaf_and_kev() {
+    let lab = Lab::new("csaf");
+    let file = lab.0.join("input.json");
+    let out = lab.0.join("output.csv");
+    let merged = lab.0.join("merged.csv");
+    let input = include_str!("../examples/advisory.json");
+    fs::write(
+        &file,
+        input.replace("\"product_id\": \"pid\"", "\"product_id\": \"other\""),
+    )
+    .unwrap();
+    let cmd = ["csaf", out.to_str().unwrap(), file.to_str().unwrap()];
+    lab.call(&cmd, false);
+    assert!(!out.exists());
+    fs::write(file.as_path(), input).unwrap();
+    lab.run(&cmd);
+    lab.call(&cmd, false);
+    lab.call(
+        &[
+            "combine",
+            merged.to_str().unwrap(),
+            out.to_str().unwrap(),
+            out.to_str().unwrap(),
+        ],
+        false,
+    );
+    lab.run(&[
+        "combine",
+        merged.to_str().unwrap(),
+        out.to_str().unwrap(),
+        "examples/reports.csv",
+    ]);
+    lab.run(&["init"]);
+    lab.run(&["inventory", "examples/assets.csv"]);
+    lab.run(&["import", merged.to_str().unwrap()]);
+    let result = lab.run(&["explain", "R-11"]);
+    assert!(result.contains("SIM-CVE") && result.contains("MATCH"));
+}
+
+#[test]
+fn ics_graph() {
+    let lab = Lab::new("graph");
+    let file = lab.0.join("input.json");
+    let out = lab.0.join("catalog.csv");
+    fs::write(&file, include_str!("../examples/ics.json")).unwrap();
+    lab.run(&["catalog", file.to_str().unwrap(), out.to_str().unwrap()]);
+    for term in ["night", "sample b"] {
+        assert!(lab
+            .run(&["lookup", out.to_str().unwrap(), term])
+            .contains("Group A uses b Sample B"))
+    }
+    lab.call(&["lookup", out.to_str().unwrap(), "Inactive"], false);
+}
+
+#[test]
+fn range_overlap() {
+    let lab = Lab::new("range");
+    let file = lab.0.join("ranges.csv");
+    fs::write(&file,"id,subject,title,vendor,product,version,source,published,claim\n1,S,T,Aster,Relay 8,\">=2.0,<2.10\",A,2026-01-01,affected\n2,S,T,Aster,Relay 8,2.4,B,2026-01-02,unaffected").unwrap();
+    lab.run(&["init"]);
+    lab.run(&["inventory", "examples/assets.csv"]);
+    lab.run(&["import", file.to_str().unwrap()]);
+    assert!(lab.run(&["assess"]).contains("CONFLICT"));
+}
+
+#[test]
+fn transitions_and_filters() {
+    let lab = Lab::new("transitions");
+    lab.run(&["demo"]);
+    assert!(lab.run(&["changes"]).contains("MATCH     "));
+    assert!(lab.run(&["changes", "1", "2"]).contains("CONFLICT"));
+    assert!(lab
+        .run(&["assets", "sector=Power", "OR", "vendor=Birch"])
+        .contains("2 records"));
+    lab.call(&["assets", "OR", "vendor=Birch"], false);
+    assert!(lab
+        .run(&["freshness", "7", "2026-01-08"])
+        .contains("Lab bulletin A"));
+    lab.call(&["freshness", "7", "2026-02-29"], false);
+    assert_eq!(lab.run(&["timeline", "LAB-01"]).lines().count(), 1);
+}
+
+#[test]
+fn parser_fails_closed() {
+    let lab = Lab::new("parser");
+    fs::write(
+        lab.0.join("sample.json"),
+        include_str!("../examples/single.json"),
+    )
+    .unwrap();
+    for mode in ["invalid", "isolated"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_irontrace"))
+            .current_dir(&lab.0)
+            .env("IRONTRACE_PARSER", mode)
+            .env("PATH", &lab.0)
+            .args(["catalog", "sample.json", "out.csv"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(!lab.0.join("out.csv").exists());
+    }
+}
+
+#[test]
+fn refuse_overlapping_writes() {
+    let lab = Lab::new("writer");
+    lab.run(&["demo"]);
+    let lock = fs::File::open(lab.0.join("store/mode")).unwrap();
+    lock.lock().unwrap();
+    assert!(lab
+        .call(&["inventory", "examples/minimal.csv"], false)
+        .contains("busy"));
+    drop(lock);
+    assert!(lab.run(&["status"]).contains("snapshot 2"));
+}
+
+#[cfg(unix)]
+#[test]
+fn no_linked_inventory() {
+    let lab = Lab::new("symlinks");
+    lab.run(&["demo"]);
+    let link = lab.0.join("alias.csv");
+    std::os::unix::fs::symlink(fs::canonicalize("examples/assets.csv").unwrap(), &link).unwrap();
+    lab.call(&["inventory", link.to_str().unwrap()], false);
+    lab.call(
+        &["checkpoint", lab.0.join("store/check").to_str().unwrap()],
+        false,
+    );
+}
+
+#[test]
+fn command_inventory() {
+    let lab = Lab::new("commands");
+    assert_eq!(lab.run(&["help"]), include_str!("../COMMANDS.txt"));
+}
+
+#[test]
+fn demo_replay_is_deterministic() {
+    let lab = Lab::new("replay");
+    lab.run(&["demo"]);
+    let before = lab.run(&["replay", "2", "--json"]);
+    lab.run(&["inventory", "examples/minimal.csv"]);
+    assert_eq!(before, lab.run(&["replay", "2", "--json"]));
+}
+
+#[test]
+fn parser_mutations() {
+    let lab = Lab::new("mutation");
+    lab.run(&["init"]);
+    let input = lab.0.join("sample.csv");
+    let seed = b"id,vendor,product\nS-1,Aster,\"Relay, 1\"\n";
+    for i in 0..seed.len() {
+        let mut value = seed.to_vec();
+        value[i] = 0x1b;
+        fs::write(&input, value).unwrap();
+        lab.call(&["inventory", input.to_str().unwrap()], false);
+    }
+    assert!(lab.run(&["status"]).contains("snapshot 0"));
+}
+
+#[test]
+fn explicit_alias() {
+    let lab = Lab::new("alias");
+    lab.run(&["demo"]);
+    let p = lab.0.join("plant.csv");
+    fs::write(&p,"id,vendor,product,alias_vendor,alias_product,version\nlocal,Existing name,Old product,Aster,Relay 8,2.4").unwrap();
+    lab.run(&["inventory", p.to_str().unwrap()]);
+    assert!(lab.run(&["assess"]).contains("CONFLICT"));
+    assert!(lab.run(&["explain", "local"]).contains("Aster Relay 8"));
+    assert!(lab.run(&["coverage"]).contains("1/1"));
+}
+#[test]
+fn signed_sequence() {
+    let lab = Lab::new("revision");
+    let openssl = |args: &[&str]| {
+        assert!(Command::new("openssl")
+            .current_dir(&lab.0)
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success())
+    };
+    openssl(&[
+        "genpkey",
+        "-algorithm",
+        "RSA",
+        "-pkeyopt",
+        "rsa_keygen_bits:2048",
+        "-out",
+        "key",
+    ]);
+    openssl(&["pkey", "-in", "key", "-pubout", "-out", "public"]);
+    lab.run(&["init", lab.0.join("public").to_str().unwrap()]);
+    for (i, accept) in [(12, true), (12, false), (11, false), (13, true)] {
+        fs::write(lab.0.join("feed"),format!("id,subject,title,vendor,product,source,published,claim,revision\nS,S,T,X,Y,Z,2026-01-01,review,{i}")).unwrap();
+        openssl(&[
+            "dgst",
+            "-sha256",
+            "-sign",
+            "key",
+            "-out",
+            "signature",
+            "feed",
+        ]);
+        lab.call(
+            &[
+                "import",
+                lab.0.join("feed").to_str().unwrap(),
+                lab.0.join("signature").to_str().unwrap(),
+            ],
+            accept,
+        );
+    }
+    assert!(lab.run(&["status"]).contains("snapshot 2"));
+}

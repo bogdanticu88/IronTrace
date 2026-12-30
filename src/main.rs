@@ -1,20 +1,20 @@
 mod cli;
 mod data;
 mod engine;
+mod feeds;
+mod firmware;
+mod history;
+mod isolation;
 mod store;
+mod vault;
 mod view;
-use std::{
-    env,
-    fs::OpenOptions,
-    io::{IsTerminal, Write},
-    path::PathBuf,
-};
+use std::{env, io::IsTerminal, path::PathBuf};
 use store::*;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn main() {
     if let Err(e) = start() {
-        let msg: String = e.to_string().chars().filter(|c| !c.is_control()).collect();
+        let msg = e.to_string().escape_debug().to_string();
         eprintln!("irontrace: {msg}");
         std::process::exit(2)
     }
@@ -31,7 +31,7 @@ fn start() -> Result<()> {
         return cli::help(None);
     }
     if args.is_empty() || args == ["menu"] {
-        return cli::menu(|args| run(&store, args));
+        return cli::menu(&store, |args| run(&store, args));
     }
     run(&store, &args)
 }
@@ -40,6 +40,22 @@ fn run(store: &Store, args: &[String]) -> Result<()> {
     if !args.iter().all(|s| data::clean(s)) {
         return Err("invalid control character".into());
     }
+    let _guard = if store.0.exists()
+        && matches!(
+            cmd.as_str(),
+            "case" | "inventory" | "import" | "doctor" | "checkpoint" | "verify"
+        ) {
+        let path = store.0.join("mode");
+        if !path.symlink_metadata()?.is_file() {
+            return Err("invalid workspace mode file".into());
+        }
+        let f = std::fs::File::open(path)?;
+        f.try_lock()
+            .map_err(|_| "workspace busy. Retry after the other operation finishes")?;
+        Some(f)
+    } else {
+        None
+    };
     let json = rest.last().is_some_and(|s| s == "--json");
     let a = if json { &rest[..rest.len() - 1] } else { rest };
     let cmd = cmd.as_str();
@@ -52,6 +68,27 @@ fn run(store: &Store, args: &[String]) -> Result<()> {
     match cmd {
         "help" | "commands" | "--help" | "-h" => return cli::help(a.first().map(String::as_str)),
         "version" | "--version" | "-V" => println!("irontrace {}", env!("CARGO_PKG_VERSION")),
+        "vault" if (1..=2).contains(&a.len()) => {
+            store.init_vault(&a[0], a.get(1).map(String::as_str))?;
+            println!("Encrypted workspace ready. Keep the key and backups separately.")
+        }
+        "checkpoint" if a.len() == 1 => {
+            let file = std::path::Path::new(&a[0]);
+            let parent = file
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(std::path::Path::new("."));
+            if parent.canonicalize()?.starts_with(store.0.canonicalize()?) {
+                return Err("save the checkpoint outside this workspace".into());
+            }
+            create(file, store.checkpoint()?.as_bytes())?;
+        }
+        "verify" if a.len() == 1 => {
+            if read(&a[0])? != store.checkpoint()? {
+                return Err("workspace differs from checkpoint".into());
+            }
+            println!("All workspace files match the checkpoint")
+        }
         "init" if a.len() <= 1 => {
             store.init(
                 if a.is_empty() { "local" } else { "signed" },
@@ -75,6 +112,10 @@ fn run(store: &Store, args: &[String]) -> Result<()> {
             store.save(None, Some(reports), None, "demo update")?;
             println!("Fictional data only. Try 'irontrace assess', 'irontrace explain R-11' and 'irontrace diff'.")
         }
+        "csaf" if a.len() >= 2 => feeds::csaf(&a[1..], &a[0])?,
+        "combine" if a.len() >= 3 => feeds::combine(&a[1..], &a[0])?,
+        "catalog" if a.len() == 2 => feeds::catalog(&a[0], &a[1])?,
+        "lookup" if a.len() >= 2 => feeds::lookup(&a[0], &a[1..].join(" "))?,
         "kev" if a.len() == 2 => {
             let csv = data::kev(&read(&a[0])?)?;
             create(&a[1], csv.as_bytes())?;
@@ -87,7 +128,7 @@ fn run(store: &Store, args: &[String]) -> Result<()> {
             )
         }
         "import" if (1..=2).contains(&a.len()) => {
-            if a.len() == 2 && store.mode()? != "signed" {
+            if a.len() == 2 && !store.signed()? {
                 return Err("use 'init PUBLIC.pem' in a new workspace to verify signatures".into());
             }
             println!(
@@ -132,28 +173,19 @@ fn workspace(store: &Store, cmd: &str, a: &[String], json: bool) -> Result<()> {
                 if cmd == "doctor" {
                     store.load(i)?;
                 }
-                println!("{i:4}   {}", read(store.path(i).join("event"))?)
+                println!(
+                    "{i:4}   {}",
+                    read(store.path(i).join("event"))?.escape_debug()
+                )
             }
             if cmd == "doctor" {
                 println!("Read {n} snapshots. Mode: {}. Only signed mode authenticates reports. OS isolation is not checked.",store.mode()?)
             }
         }
-        "timeline" if a.len() == 1 => {
-            let mut seen = false;
-            for i in 1..=n {
-                for r in store.load(i)?.reports {
-                    if r["id"] == a[0] || r["subject"] == a[0] {
-                        seen = true;
-                        println!(
-                            "{i:4}  {}  {}  {}  {}  {}",
-                            &r["published"], &r["id"], &r["claim"], &r["source"], &r["title"]
-                        )
-                    }
-                }
-            }
-            if !seen {
-                return Err("no matching report or subject".into());
-            }
+        "timeline" if a.len() == 1 => history::timeline(store, n, &a[0])?,
+        "changes" if a.len() == 2 => history::changes(&snapshot(&a[0])?, &snapshot(&a[1])?)?,
+        "changes" if a.is_empty() && n >= 2 => {
+            history::changes(&store.load(n - 1)?, &store.load(n)?)?
         }
         _ => return inspect(store, &store.load(n)?, cmd, a, json),
     }
@@ -172,6 +204,7 @@ fn inspect(store: &Store, s: &Snapshot, cmd: &str, a: &[String], json: bool) -> 
         ),
         "assess" | "brief" => view::report(s, cmd, a, json)?,
         "explain" if a.len() == 1 => view::report(s, cmd, a, json)?,
+        "freshness" if a.len() <= 2 => history::freshness(&s.reports, a)?,
         "coverage" if a.is_empty() => view::coverage(s),
         "assets" | "query" => view::list(
             engine::select(
@@ -208,12 +241,23 @@ fn case(store: &Store, s: &Snapshot, a: &[String]) -> Result<()> {
         return Err("use letters, digits, - or _ in case names".into());
     }
     let p = store.0.join(format!("case-{name}.txt"));
+    let mut text = if a[0] == "new" {
+        String::new()
+    } else {
+        store.entry(&p)?
+    };
+    if text.lines().any(|l| !crate::data::clean(l)) {
+        return Err("invalid case log".into());
+    }
     let entry = match a[0].as_str() {
         "new" if a.len() == 2 => {
-            return create(p, format!("{}  opened {name}\n", now()).as_bytes())
+            return create(
+                p,
+                &store.encode(format!("{}  opened {name}\\n", now()).as_bytes())?,
+            )
         }
         "show" if a.len() == 2 => {
-            print!("{}", read(p)?);
+            print!("{text}");
             return Ok(());
         }
         "note" if a.len() >= 3 => a[2..].join(" "),
@@ -227,13 +271,18 @@ fn case(store: &Store, s: &Snapshot, a: &[String]) -> Result<()> {
         }
         _ => return Err("see 'irontrace help case'".into()),
     };
-    writeln!(
-        OpenOptions::new().append(true).open(p)?,
-        "{}  snapshot {}  {}  {}",
+    text.push_str(&format!(
+        "{}  snapshot {}  {}  {}\\n",
         now(),
         s.n,
         a[0],
         entry
-    )?;
+    ));
+    if text.len() > 16_777_216 {
+        return Err("case log full".into());
+    }
+    let tmp = p.with_extension(format!("{}.tmp", std::process::id()));
+    create(&tmp, &store.encode(text.as_bytes())?)?;
+    std::fs::rename(tmp, p)?;
     Ok(())
 }

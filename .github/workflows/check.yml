@@ -1,0 +1,23 @@
+name: IronTrace checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --offline --all-targets -- -D warnings
+      - run: cargo test --locked --offline
+      - run: cargo build --locked --offline --release
+      - run: docker build -f packaging/parser.Dockerfile -t irontrace-parser:1 packaging
+      - run: cargo test --locked --offline --test workflow ics_graph
+        env:
+          IRONTRACE_PARSER: isolated
+      - run: cargo test --locked --offline --test workflow csaf_and_kev
+        env:
+          IRONTRACE_PARSER: isolated

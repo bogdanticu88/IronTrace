@@ -53,6 +53,22 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "brief [FILTER ...]",
         "Prepare an operator handover",
     ),
+    (
+        "Feeds",
+        "csaf OUT.csv FILE.json",
+        "Convert CSAF product claims",
+    ),
+    (
+        "Feeds",
+        "combine OUT.csv A.csv B.csv",
+        "Merge report sets with unique IDs",
+    ),
+    ("Feeds", "catalog ICS.json OUT.csv", "Index ATT&CK for ICS"),
+    (
+        "Feeds",
+        "lookup INDEX.csv TERM",
+        "Find actors, malware or campaigns",
+    ),
     ("Research", "query [FILTER ...]", "Search report fields"),
     (
         "Research",
@@ -63,6 +79,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Research",
         "conflicts",
         "Show opposing claims with identical scope",
+    ),
+    (
+        "Research",
+        "freshness [DAYS] [DATE]",
+        "Review source age against a threshold",
     ),
     ("History", "history", "List snapshots and import events"),
     (
@@ -80,6 +101,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "timeline ID",
         "Trace changes to a report or subject",
     ),
+    (
+        "History",
+        "changes [FROM TO]",
+        "Compare assessment outcomes",
+    ),
     ("Cases", "case new NAME", "Start an investigation"),
     (
         "Cases",
@@ -92,6 +118,21 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Record an analyst observation",
     ),
     ("Cases", "case show NAME", "Print the case log"),
+    (
+        "Integrity",
+        "vault CERT.pem [PUBLIC.pem]",
+        "Encrypt new workspace data",
+    ),
+    (
+        "Integrity",
+        "checkpoint FILE",
+        "Write external SHA-256 manifest",
+    ),
+    (
+        "Integrity",
+        "verify FILE",
+        "Compare workspace to a trusted manifest",
+    ),
     (
         "System",
         "doctor",
@@ -124,46 +165,130 @@ pub fn help(topic: Option<&str>) -> Result<()> {
   Workspace    irontrace --workspace DIR COMMAND    (default .irontrace)
   Filters      site=North  'product~relay'  'published>=2026-01-01'
   JSON         append --json to assess, assets, query or replay
-  Collection   irontrace-collect OUTPUT.csv    (separate network tool)"
+  Collection   irontrace-collect [kev|ics|ssa-NNNNNN] OUTPUT    (separate network tool)"
     );
-    match topic{
- Some("inventory"|"assets")=>println!("  CSV fields   id,vendor,product plus optional version,site,process,sector,owner,criticality,exposure"),
- Some("import")=>println!("  CSV fields   id,subject,title,vendor,product,source,published,claim plus optional version,origin,summary\n  Claims       affected / unaffected / review. Use YYYY-MM-DD dates."),
- Some("query"|"assess"|"brief")=>println!("  Filters use AND. Quote spaces. Use =, !=, ~ (contains). Dates also support <, >, <= and >=.\n  Example      irontrace assess sector=Power 'product~relay'"),
- Some("case")=>println!("  Example      irontrace case new review1   →   irontrace case add review1 LAB-01"),
- _=>()
- }
+    let hint = match topic {
+        Some("inventory" | "assets") => concat!(
+            "  Required    id,vendor,product\n",
+            "  Optional    version,site,process,sector,owner,criticality,exposure\n",
+            "  Aliases     alias_vendor and alias_product must appear together."
+        ),
+        Some("import") => concat!(
+            "  Required    id,subject,title,vendor,product,source,published,claim\n",
+            "  Optional    version,origin,summary,parent,revision\n",
+            "  Claims      affected / unaffected / review. Use YYYY-MM-DD dates."
+        ),
+        Some("query" | "assess" | "brief") => concat!(
+            "  Terms use AND. Separate groups with OR. Quote spaces.\n",
+            "  Use =, !=, ~ (contains). Dates also support <, >, <= and >=.\n",
+            "  Example     irontrace assess sector=Power 'product~relay'"
+        ),
+        Some("csaf" | "combine") => concat!(
+            "  Supply the destination first. Existing files are never replaced.\n",
+            "  Example     irontrace combine review.csv regional.csv vendor.csv"
+        ),
+        Some("vault") => concat!(
+            "  Set IRONTRACE_KEY to the path of a separate RSA private key.\n",
+            "  Provide its matching X.509 certificate and optionally a report verification key."
+        ),
+        Some("lookup") => "  Example     irontrace lookup index.csv malware",
+        Some("freshness") => "  Example     irontrace freshness 90 2026-01-31",
+        Some("case") => {
+            "  Example     irontrace case new relay   →   irontrace case add relay LAB-01"
+        }
+        _ => return Ok(()),
+    };
+    println!("{hint}");
     Ok(())
 }
 
-pub fn menu(mut run: impl FnMut(&[String]) -> Result<()>) -> Result<()> {
-    loop {
+pub fn menu(
+    store: &crate::store::Store,
+    mut run: impl FnMut(&[String]) -> Result<()>,
+) -> Result<()> {
+    use std::io::IsTerminal;
+    let tty = io::stdout().is_terminal() && std::env::var("TERM").is_ok_and(|s| s != "dumb");
+    let (active, reset) = if tty && std::env::var_os("NO_COLOR").is_none() {
+        ("\x1b[1;38;5;166m", "\x1b[0m")
+    } else {
+        ("", "")
+    };
+    let mut filter = String::new();
+    'menu: loop {
+        if tty {
+            print!("\x1b[2J\x1b[H")
+        }
         println!(
-            "\n  IronTrace    /    OT intelligence                         {}\n",
+            "\n  {active}IronTrace{reset}    OT intelligence                         {}\n",
             env!("CARGO_PKG_VERSION")
         );
+        if store.0.exists() {
+            match store.latest().and_then(|n| store.load(n)) {
+                Ok(s) => println!(
+                    "  {:12}  Snapshot {:<5}  {} assets    {} reports",
+                    store.mode()?,
+                    s.n,
+                    s.assets.len(),
+                    s.reports.len()
+                ),
+                Err(e) => println!("  Cannot load workspace: {e}"),
+            }
+        } else {
+            println!(
+                "  No workspace here. Choose demo for sample data or init for your own records."
+            )
+        }
+        if !filter.is_empty() {
+            println!("  Search: {filter}    / to reset")
+        }
+        println!();
         let mut group = "";
-        for (i, (section, usage, _)) in COMMANDS.iter().enumerate() {
+        let mut col = 0;
+        for (i, (section, usage, summary)) in COMMANDS.iter().enumerate() {
+            if !filter.is_empty()
+                && !format!("{section} {usage} {summary}")
+                    .to_lowercase()
+                    .contains(&filter)
+            {
+                continue;
+            }
             if *section != group {
                 if !group.is_empty() {
                     println!()
                 }
                 print!("  {section:10}");
                 group = section;
+                col = 0;
             }
+            if col == 4 {
+                println!();
+                print!("            ");
+                col = 0;
+            }
+            col += 1;
             let name = usage
                 .split_whitespace()
                 .take(if *section == "Cases" { 2 } else { 1 })
                 .collect::<Vec<_>>()
                 .join(" ");
-            print!("  {:>2} {name:10}", i + 1);
+            print!("  {active}{:>2}{reset} {name:10}", i + 1);
         }
-        println!("\n\n  Start with demo for sample data or init for your own records.");
-        let Some(s) = ask("Number or command · q to quit")? else {
+        println!("\n\n  / Search commands    help Command guide    q Quit");
+        let Some(s) = ask("Number, command or /search")? else {
             break;
         };
+        if let Some(term) = s.strip_prefix('/') {
+            if crate::data::clean(term) {
+                filter = term.trim().to_lowercase()
+            }
+            continue;
+        }
         if s == "q" {
             break;
+        }
+        if s.is_empty() {
+            filter.clear();
+            continue;
         }
         let choice = if let Ok(i) = s.parse::<usize>() {
             COMMANDS.get(i.wrapping_sub(1))
@@ -192,7 +317,10 @@ pub fn menu(mut run: impl FnMut(&[String]) -> Result<()>) -> Result<()> {
                 let Some(value) = ask(word)? else {
                     return Ok(());
                 };
-                if value.is_empty() && word == "[FROM]" {
+                if value.is_empty() && !word.starts_with('[') {
+                    continue 'menu;
+                }
+                if value.is_empty() && matches!(word, "[FROM]" | "[DAYS]") {
                     break;
                 }
                 if !value.is_empty() {
@@ -202,8 +330,12 @@ pub fn menu(mut run: impl FnMut(&[String]) -> Result<()>) -> Result<()> {
                 args.push(word.to_string())
             }
         }
+        if tty {
+            print!("\x1b[2J\x1b[H");
+            println!("\n  {active}IronTrace{reset}    /    {usage}\n")
+        }
         if let Err(e) = run(&args) {
-            eprintln!("irontrace: {e}")
+            eprintln!("irontrace: {}", e.to_string().escape_debug())
         }
         if ask("Return to continue · q to quit")?.is_none_or(|v| v == "q") {
             break;

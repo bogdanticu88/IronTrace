@@ -104,13 +104,21 @@ pub fn report(s: &Snapshot, cmd: &str, args: &[String], json: bool) -> Result<()
         match cmd {
             "explain" => {
                 println!("  {}", f.reason);
+                if !a["alias_product"].is_empty() {
+                    println!(
+                        "  Declared alternative: {} {}",
+                        &a["alias_vendor"], &a["alias_product"]
+                    );
+                }
                 for r in &f.evidence {
                     println!(
-                        "    {}  {}  {}  {}  version {}\n    {}\n    {}",
+                        "    {}  {}  {}  {}  {} {}  version {}\n    {}\n    {}",
                         &r["id"],
                         &r["published"],
                         &r["source"],
                         &r["claim"],
+                        &r["vendor"],
+                        &r["product"],
                         known(&r["version"]),
                         &r["title"],
                         &r["summary"]
@@ -124,7 +132,12 @@ pub fn report(s: &Snapshot, cmd: &str, args: &[String], json: bool) -> Result<()
                     known(&a["owner"]),
                     known(&a["exposure"])
                 );
-                println!("  {}",match f.status{"CONFLICT"=>"Ask the asset owner to reconcile the conflicting advisories.","MATCH"=>"Check maintenance records and review the advisory with the asset owner.",_=>"Confirm the installed version and affected range with the vendor."});
+                let action = match f.status {
+                    "CONFLICT" => "Ask the asset owner to reconcile the conflicting advisories.",
+                    "MATCH" => "Compare maintenance records with the vendor advisory.",
+                    _ => "Confirm the installed version and affected range with the vendor.",
+                };
+                println!("  {action}");
                 println!(
                     "  Evidence: {}\n",
                     f.evidence
@@ -157,7 +170,7 @@ pub fn coverage(s: &Snapshot) {
     let mut count = 0;
     for a in &s.assets {
         let mut gaps = vec![];
-        if !products.contains(&key(a)) {
+        if identities(a).is_disjoint(&products) {
             gaps.push("no product record")
         } else {
             count += 1

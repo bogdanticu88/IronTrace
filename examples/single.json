@@ -1,0 +1,10 @@
+{
+  "objects": [
+    {
+      "id": "a",
+      "type": "malware",
+      "name": "Example",
+      "modified": "2026-01-01"
+    }
+  ]
+}

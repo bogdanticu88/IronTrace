@@ -1,0 +1,33 @@
+{
+  "objects": [
+    {
+      "id": "a",
+      "type": "intrusion-set",
+      "name": "Group A",
+      "aliases": [
+        "Night"
+      ],
+      "modified": "2025-02-02"
+    },
+    {
+      "id": "b",
+      "type": "malware",
+      "name": "Sample B",
+      "modified": "2026-02-03"
+    },
+    {
+      "type": "relationship",
+      "source_ref": "a",
+      "relationship_type": "uses",
+      "target_ref": "b",
+      "modified": "2026-02-03"
+    },
+    {
+      "id": "c",
+      "type": "campaign",
+      "name": "Inactive",
+      "revoked": true,
+      "modified": "2026-02-03"
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+use crate::firmware::{compare, Scope};
 use crate::{
     data::{date, Row},
     Result,
@@ -16,6 +17,17 @@ pub fn key(r: &Row) -> (String, String) {
     (r["vendor"].to_lowercase(), r["product"].to_lowercase())
 }
 
+pub fn identities(row: &Row) -> BTreeSet<(String, String)> {
+    let mut keys = BTreeSet::from([key(row)]);
+    if !row["alias_vendor"].is_empty() && !row["alias_product"].is_empty() {
+        keys.insert((
+            row["alias_vendor"].to_lowercase(),
+            row["alias_product"].to_lowercase(),
+        ));
+    }
+    keys
+}
+
 pub fn assess<'a>(assets: &'a [Row], intel: &'a [Row]) -> Result<Vec<Finding<'a>>> {
     let mut index = BTreeMap::new();
     for r in intel {
@@ -24,17 +36,14 @@ pub fn assess<'a>(assets: &'a [Row], intel: &'a [Row]) -> Result<Vec<Finding<'a>
     let mut findings = Vec::new();
     let mut pairs = 0;
     for a in assets {
-        let Some(records) = index.get(&key(a)) else {
-            continue;
-        };
-        pairs += records.len();
-        if pairs > 200000 {
-            return Err("too many candidate pairs. Split the inventory by site".into());
-        }
         let mut groups = BTreeMap::new();
-        for r in records {
-            if !a["version"].is_empty() && !r["version"].is_empty() && a["version"] != r["version"]
-            {
+        let keys = identities(a);
+        for r in keys.iter().filter_map(|k| index.get(k)).flatten() {
+            pairs += 1;
+            if pairs > 200000 {
+                return Err("too many candidate pairs. Split the inventory by site".into());
+            }
+            if compare(&a["version"], &r["version"]) == Scope::Outside {
                 continue;
             }
             groups
@@ -44,25 +53,19 @@ pub fn assess<'a>(assets: &'a [Row], intel: &'a [Row]) -> Result<Vec<Finding<'a>
         }
         for (subject, evidence) in groups {
             let has = |claim: &str| evidence.iter().any(|r| &r["claim"] == claim);
-            let exact = evidence.iter().any(|r| {
-                &r["claim"] == "affected"
-                    && !a["version"].is_empty()
-                    && a["version"] == r["version"]
-            });
-            let disputed: BTreeSet<_> = evidence
-                .iter()
-                .filter(|r| &r["claim"] == "unaffected")
-                .map(|r| &r["version"])
-                .collect();
-            let conflict = evidence
-                .iter()
-                .any(|r| &r["claim"] == "affected" && disputed.contains(&r["version"]));
+            let applies = |claim: &str| {
+                evidence.iter().any(|r| {
+                    &r["claim"] == claim && compare(&a["version"], &r["version"]) == Scope::Applies
+                })
+            };
+            let exact = applies("affected");
+            let conflict = exact && applies("unaffected");
             let (status, reason) = if conflict {
-                ("CONFLICT", "Sources disagree for the same scope")
+                ("CONFLICT", "Opposing claims cover this installed version")
             } else if exact {
                 (
                     "MATCH",
-                    "Vendor, product and version match an affected claim",
+                    "Installed version falls within a reported affected scope",
                 )
             } else if has("affected") || has("review") {
                 (
@@ -93,6 +96,11 @@ pub fn assess<'a>(assets: &'a [Row], intel: &'a [Row]) -> Result<Vec<Finding<'a>
                 "high" => 1,
                 _ => 2,
             },
+            match &f.asset["exposure"] {
+                "external" | "yes" => 0,
+                "internal" | "no" => 2,
+                _ => 1,
+            },
             &f.asset["id"],
             f.subject,
         )
@@ -116,6 +124,24 @@ pub fn conflicts(records: &[Row]) -> Vec<String> {
 }
 
 pub fn select<'a>(records: &'a [Row], terms: &[String]) -> Result<Vec<&'a Row>> {
+    if terms.len() > 64 {
+        return Err("use at most 64 filter terms".into());
+    }
+    if terms.iter().any(|t| t == "OR") {
+        let mut matching = BTreeSet::new();
+        for group in terms.split(|t| t == "OR") {
+            if group.is_empty() {
+                return Err("each OR needs a term on both sides".into());
+            }
+            for row in select(records, group)? {
+                matching.insert(&row["id"]);
+            }
+        }
+        return Ok(records
+            .iter()
+            .filter(|row| matching.contains(&row["id"]))
+            .collect());
+    }
     let mut rows: Vec<_> = records.iter().collect();
     for term in terms {
         let (field, op, value) = [">=", "<=", "!=", "=", "~", ">", "<"]

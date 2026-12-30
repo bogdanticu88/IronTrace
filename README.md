@@ -1,34 +1,34 @@
 # IronTrace
 
-IronTrace is a Rust CLI for comparing OT inventories with threat reports. It groups evidence by asset and issue, flags conflicting claims and keeps previous imports available for review.
+IronTrace compares an OT inventory with security advisories. It shows which assets need review, when sources disagree and what changed between imports. The Rust CLI runs offline. A separate collector downloads public intelligence.
 
-**1.5.0-alpha.1** · Use fictional or non-sensitive data on a trusted workstation. See [security limits](#signed-reports) before evaluating a real inventory.
+**1.5.0-alpha.2** is an evaluation build. Use test data on a trusted workstation. Read [Security and deployment](SECURITY.md) before considering sensitive data.
 
-## Quick start
+## Try it in a minute
 
-Build both binaries with stable Rust. The offline CLI has no third-party crate dependencies. The collector uses curl. Signed workspaces require OpenSSL.
+For a source checkout, run these commands from the repository root with stable Rust installed.
 
-    git clone https://github.com/bogdanticu88/IronTrace.git
-    cd IronTrace
     cargo build --release --locked --offline
     export PATH="$PWD/target/release:$PATH"
 
-Try the bundled example from the repository root.
+For the macOS binary package, open Start.command or run the following from the extracted directory.
+
+    export PATH="$PWD/bin:$PATH"
+
+Start in a directory with no existing .irontrace workspace.
 
     irontrace demo
     irontrace assess
     irontrace explain R-11
     irontrace evidence SIM-100
+    irontrace changes 1 2
     irontrace replay 1
-    irontrace diff
 
-The first snapshot has two reports that share one original source. In the second, a different lab disputes the same version. The relay moves from MATCH to CONFLICT. All example names and events are fictional.
+In the first snapshot two publications link to the same original bulletin. A second lab disputes that bulletin in snapshot 2. Relay R-11 moves from MATCH to CONFLICT. All example sites, products and claims are fictional.
 
-Run irontrace for the menu. Type a command or number, then answer the prompts. Leave optional fields blank. Use irontrace help for the full list and irontrace help import for one command. See [COMMANDS.txt](COMMANDS.txt) for a printable reference.
+Run irontrace for the menu, type /report to search commands, or enter a number. The menu takes one filter at a time. Use the shell to combine filters. [COMMANDS.txt](COMMANDS.txt) lists the commands. Run irontrace help import for the input format.
 
-## Use another inventory
-
-Run these commands from the same directory. The workspace path precedes the command. Use a fresh directory name for each engagement. The default is .irontrace in the current directory.
+## Load a different site
 
     mkdir -p workspaces
     irontrace --workspace workspaces/line-a init
@@ -37,21 +37,43 @@ Run these commands from the same directory. The workspace path precedes the comm
     irontrace --workspace workspaces/line-a assess
     irontrace --workspace workspaces/line-a coverage
 
-Each inventory or report import replaces that entire table in a new snapshot. Previous snapshots remain on disk. Combine feeds with unique IDs before importing. Keep one writer per workspace. A snapshot stores a full copy of both tables where available. Plan for disk use and secure disposal.
+A workspace is a directory. The default is .irontrace under the working directory. Imports replace one entire table and keep a complete snapshot of both tables. Use an empty directory name for each new workspace. Set up a vault first if you need encrypted storage. The demo and plain init store plaintext.
 
-Inventory requires id, vendor and product. Choose any sector, asset class or process. Optional fields include site, process, sector, owner, exposure, criticality and version. Extra columns are searchable. Use one row per component with a unique ID. Preserve leading zeros. Missing version, unknown, n/a, - and ? indicate uncertainty.
+### Inventory fields
 
-Reports require id, subject, title, vendor, product, source, published and claim. Use a stable subject for the same issue across publications and a distinct ID for each report. Dates use YYYY-MM-DD. Use affected, unaffected or review. Add version for a single exact version. For ranges leave version blank, use review and put the range in summary. Origin names the original publisher. Parent links to another report ID in the same file. Links override origin. Missing links and cycles fail import.
+Start with [minimal.csv](examples/minimal.csv) or [assets.csv](examples/assets.csv). Provide one row per component with a unique id, vendor and product. Choose any sector, site or device type. Additional columns can be filtered. Include version, site, process, owner, criticality and exposure where known. Use blank, unknown, n/a, - or ? for missing versions.
 
-Use UTF-8 CSV with a header. Quote fields containing commas. Double embedded quotes. Files are limited to 16 MiB, under 50,000 rows, 96 columns and 32 KiB per field. Avoid control characters. Keep converted feeds in text tools, since third-party fields may contain spreadsheet formulas.
+Vendor and product must match after trimming and ignoring case. To recognise a documented alternative name, add alias_vendor and alias_product together. Either complete pair can match. IronTrace does not guess model equivalence.
 
-## Find and explain
+### Advisory fields
 
-    irontrace assets sector=Power
-    irontrace assess 'site=Line 3'
+Use [reports.csv](examples/reports.csv) as a template. Each row needs id, subject, title, vendor, product, source, published and claim. Assign a unique ID to each assertion. Keep the same subject across reports on the same issue. Dates use YYYY-MM-DD. Claims are affected, unaffected or review.
+
+- A literal version such as 2.4 covers that exact spelling.
+- For ordered dot-separated numeric releases, use a comparator such as <2.10 or quote a CSV interval like ">=2.0,<2.10". Bounds use AND. Numeric comparisons ignore a leading v and trailing zero components. Only use these for product families that follow this convention.
+- For vendor-specific ordering, leave version blank and put the original constraint in summary. Blank or unrecognised comparisons cannot confirm applicability.
+- Origin identifies the original publisher. Parent links to another report ID and takes precedence over origin. Missing links and cycles fail import. Counts reflect declared sources only.
+- An optional revision is a positive integer repeated across the entire report set. See [signed import](SECURITY.md).
+
+Use UTF-8 CSV with a header. Quote fields containing commas. Double embedded quotes. Keep files below 16 MiB, 50,000 rows, 600,000 cells, 96 columns and 32 KiB per field. Identity fields are limited to 512 bytes. Split inventories by site above 200,000 candidate pairs. Treat exported data as untrusted text. Spreadsheet applications may interpret formula-like fields.
+
+## Interpret results
+
+| Result | Meaning | Next check |
+| --- | --- | --- |
+| CONFLICT | Opposing claims cover the installed version | Reconcile original reports with the equipment owner |
+| MATCH | An affected claim covers the installed version | Verify model, maintenance records and advisory conditions |
+| REVIEW | Product identity matches but applicability needs checking | Confirm firmware and missing conditions |
+
+The queue orders conflicts, matches and reviews, then essential and high criticality, then external exposure. These are review priorities. No match establishes compromise or safety. An unaffected claim by itself creates no finding. Coverage counts product overlaps. The conflicts command compares identical declared scopes. Assess can also detect distinct overlapping intervals at an installed version.
+
+## Investigate
+
+    irontrace assets sector=Power OR sector=Buildings
     irontrace query 'published>=2026-01-04' 'title~relay'
-    irontrace query 'claim!=review' --json
-    irontrace conflicts
+    irontrace assess 'site=Line 3' --json
+    irontrace freshness 90 2026-01-31
+    irontrace diff 1 2
     irontrace timeline SIM-100
     irontrace brief sector=Power
     irontrace case new relay
@@ -59,41 +81,39 @@ Use UTF-8 CSV with a header. Quote fields containing commas. Double embedded quo
     irontrace case note relay "Check the service record"
     irontrace case show relay
 
-Filters are combined with AND. Use = for equality, != for inequality, ~ for substring and comparison operators for publication dates. Quote each expression that contains spaces or shell operators. Use the CLI for multiple filters. Case logs are local text files. Case add pins the report ID and title to the current snapshot number. History timestamps are Unix seconds. Replay uses the current engine on previously stored inputs.
+Terms use AND within each OR group. Compare with =, != or ~ for substring. Publication dates also support <, <=, > and >=. Quote shell operators and spaces. Assess, assets, query and replay support --json. Case notes on the command line can persist in shell history. Use the menu for sensitive notes.
 
-Vendor and product must match exactly after trimming and ignoring case. Version comparisons are literal. A different known version is excluded. MATCH requires an affected claim and the same known version. REVIEW means the scope needs checking. CONFLICT requires opposing claims on the same subject, product and version scope. Reports marked unaffected alone create no finding. Source counts follow declared links and cannot establish independence.
+Diff compares input records. Changes compares finding states. A disappeared finding can mean an asset or report was removed. Replay uses the current engine on older inputs. Timeline lists observed revisions, including removals. History timestamps use Unix seconds. Freshness groups publication dates by source, using 90 days and today in UTC by default. It never suppresses a finding.
 
-Results sort by conflict, match and review, then by essential, high and other criticality values. These are review priorities. No result establishes compromise or safety. No equipment changes are authorised. Missed aliases, general product families, firmware ranges and incomplete inventories can hide relevant reports. Coverage measures product overlap only.
+## Bring in intelligence
 
-## CISA KEV
+Run the collector on a connected workstation with curl. It accepts a fixed feed name or a single Siemens advisory ID. Move reviewed inputs through your approved transfer process. JSON conversion needs jq or the isolated parser described in SECURITY.md. Start with the fictional files for an offline trial.
 
-Run the collector on a connected workstation with curl. Alternatively use the official CSV export at https://www.cisa.gov/known-exploited-vulnerabilities-catalog.
+    irontrace csaf vendor.csv examples/advisory.json
+    irontrace combine combined.csv examples/reports.csv vendor.csv
+    irontrace catalog examples/ics.json index.csv
+    irontrace lookup index.csv Night
 
-    irontrace-collect kev.csv
+For real feeds, choose fresh output names. Commands refuse to overwrite existing outputs.
+
+    irontrace-collect kev kev.csv
     irontrace kev kev.csv review.csv
-    irontrace --workspace .irontrace-kev init
-    irontrace --workspace .irontrace-kev import review.csv
-    irontrace --workspace .irontrace-kev query 'vendor~siemens'
+    irontrace-collect ics attack.json
+    irontrace catalog attack.json actors.csv
+    irontrace lookup actors.csv malware
+    irontrace-collect ssa-104023 advisory.json
+    irontrace csaf siemens.csv advisory.json
 
-KEV dateAdded becomes published, meaning catalogue inclusion. Records use review and contain no inferred version range. The collector contacts one fixed URL. The offline CLI makes no feed requests. The two processes share user privileges unless deployed separately.
+[CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) dateAdded is the catalogue inclusion date. KEV supplies product-level review leads. [ATT&CK for ICS](https://github.com/mitre-attack/attack-stix-data) provides a separate research index of groups, campaigns, malware, tools, techniques and relationships. Lookup searches name, type, ID and aliases. Descriptions are abbreviated. An indexed relationship does not establish local activity.
 
-## Signed reports
+The [Siemens ProductCERT](https://cert-portal.siemens.com/productcert/csaf/provider-metadata.json) adapter retrieves individual advisories by ID. The converter supports CSAF branch-based product IDs and explicit product versions. Other status values and missing version branches go to review. Unsupported references fail conversion. Check source completeness before import. Combine requires unique IDs across reviewed feeds. A signed combined set needs its own signature.
 
-Obtain the publisher's trusted public key separately. For testing, use a detached OpenSSL SHA-256 signature made with an RSA key over the original CSV bytes. Keep signing keys off the analysis host.
-
-    irontrace --workspace .irontrace-verified init publisher.pem
-    irontrace --workspace .irontrace-verified import reports.csv reports.sig
-    irontrace --workspace .irontrace-verified doctor
-
-Signed mode requires OpenSSL on PATH. It checks report signatures on import and snapshot reads. Local and demo modes accept unsigned CSV. A signature authenticates the signed bytes only. Workspace files, public keys, inventories and notes rely on host security. This build lacks rollback protection, OS sandbox enforcement, storage encryption, independently protected logs and automated source verification. Doctor checks readable snapshots and signature validity in signed mode. It cannot certify host isolation. Do not deploy on a control network.
-
-## Build and test
-
-Tested on macOS arm64 with Rust 1.101.0. No external Rust crates. The signature integration test needs OpenSSL.
+## Engineering checks
 
     cargo fmt --check
-    cargo clippy --all-targets -- -D warnings
+    cargo clippy --locked --offline --all-targets -- -D warnings
     cargo test --locked --offline
     cargo build --release --locked --offline
+    python3 packaging/benchmark.py target/release/irontrace
 
-The binaries are written to target/release. Successful operations return zero. The main CLI returns 2 on handled errors. Assess, replay, assets and query accept --json. Treat JSON and printed briefs as sensitive.
+The core has no third-party Rust dependencies. Tests require jq and OpenSSL 3 or newer on PATH. The benchmark uses Python 3 for measurement only. The CLI returns 0 on success and 2 for handled errors. Test the actual binary, OS and approved data formats before deployment.

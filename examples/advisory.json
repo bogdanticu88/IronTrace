@@ -1,0 +1,46 @@
+{
+  "document": {
+    "title": "Example",
+    "publisher": {
+      "name": "Aster"
+    },
+    "tracking": {
+      "id": "SSA-example",
+      "current_release_date": "2026-02-02T00:00:00Z"
+    }
+  },
+  "product_tree": {
+    "branches": [
+      {
+        "category": "vendor",
+        "name": "Aster",
+        "branches": [
+          {
+            "category": "product_name",
+            "name": "Relay 8",
+            "branches": [
+              {
+                "category": "product_version",
+                "name": "2.4",
+                "product": {
+                  "product_id": "pid",
+                  "name": "Relay 8 v2.4"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "vulnerabilities": [
+    {
+      "cve": "SIM-CVE",
+      "product_status": {
+        "known_affected": [
+          "pid"
+        ]
+      }
+    }
+  ]
+}
