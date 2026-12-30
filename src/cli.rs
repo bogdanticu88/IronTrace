@@ -270,7 +270,7 @@ pub fn menu(
     use std::io::IsTerminal;
     let tty = io::stdout().is_terminal() && std::env::var("TERM").is_ok_and(|s| s != "dumb");
     let (active, reset) = if tty && std::env::var_os("NO_COLOR").is_none() {
-        ("\x1b[1;38;5;166m", "\x1b[0m")
+        ("\x1b[1;38;5;202m", "\x1b[0m")
     } else {
         ("", "")
     };
@@ -279,10 +279,14 @@ pub fn menu(
         if tty {
             print!("\x1b[2J\x1b[H")
         }
-        println!(
-            "\n  {active}IronTrace{reset}    OT intelligence                         {}\n",
-            env!("CARGO_PKG_VERSION")
-        );
+        let version = env!("CARGO_PKG_VERSION");
+        if tty {
+            println!("  ▀▀█▀▀   IronTrace  {version}");
+            println!("  {active}━━╱━━{reset}   Offline intelligence for industrial environments.");
+            println!("  ▄▄█▄▄");
+        } else {
+            println!("\n  IronTrace    OT intelligence                         {version}\n");
+        }
         let pin = crate::trust::guard(store, "menu", &[])?;
         if pin.is_some() {
             println!("  Verified checkpoint   /   Read only");

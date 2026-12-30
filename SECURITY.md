@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/horizontal-reversed.svg">
+  <img src="brand/horizontal-primary.svg" alt="IronTrace" width="155">
+</picture>
+
 # Security and deployment
 
 Use a trusted analyst workstation. Start with fictional or public inputs. Follow [the controlled deployment procedure](TRUST.md) to enforce signed inventories, separate publisher keys and an approved checkpoint. Keep it off control networks. The application does not contact field devices. The CLI and collector are separate executables. Running both as one user does not enforce separation.

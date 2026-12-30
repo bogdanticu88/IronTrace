@@ -1,4 +1,4 @@
-irontrace   /   OT intelligence     1.6.0
+irontrace   /   OT intelligence     1.6.1
 
   Start
     demo                            Create a fictional five-sector workspace

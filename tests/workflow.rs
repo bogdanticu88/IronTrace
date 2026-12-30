@@ -858,6 +858,8 @@ fn operator_export() {
     let cmd = ["handover", dest.to_str().unwrap(), "site=North"];
     lab.run(&cmd);
     let html = fs::read_to_string(&dest).unwrap();
+    assert!(html.contains(include_str!("../brand/horizontal-primary.svg")));
+    assert!(html.contains("prefers-color-scheme:dark"));
     assert!(html.contains("R-11") && html.contains("LAB-01") && html.contains("Lab A"));
     assert!(!html.contains("D-22") && !html.contains("<script>"));
     assert!(html.contains("&lt;script&gt;") && html.contains("default-src 'none'"));
@@ -1237,6 +1239,8 @@ fn intel_html_is_inert_and_respects_pinning() {
     assert!(!run(&dest).status.success());
     assert!(!run(&lab.0.join("store/brief.html")).status.success());
     let html = fs::read_to_string(dest).unwrap();
+    assert!(html.contains(include_str!("../brand/horizontal-primary.svg")));
+    assert!(html.contains("prefers-color-scheme:dark"));
     assert!(html.contains("Checkpoint verified") && html.contains("default-src 'none'"));
     assert!(html.contains("&lt;script&gt;") && !html.contains("<script>"));
     assert!(html.contains("Feeder protection") && html.contains("LAB-01"));

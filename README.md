@@ -1,8 +1,13 @@
-# IronTrace
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/horizontal-reversed.svg">
+  <img src="brand/horizontal-primary.svg" alt="IronTrace" width="360">
+</picture>
 
-IronTrace builds an offline intelligence brief from an OT inventory, security advisories and an optional ATT&CK for ICS catalogue. It links findings to operational processes, traces repeated claims to their origins and shows what changed since a previous review. The Rust CLI runs offline. A separate collector downloads public intelligence.
+**Offline intelligence for industrial environments.**
 
-**1.6.0** is the offline analyst CLI for macOS and Linux. It uses supplied inventory and advisory files. It does not discover equipment, monitor network traffic or issue device commands.
+IronTrace builds an offline intelligence brief from an OT inventory, security advisories and an optional ATT&CK for ICS catalogue. It links findings to operational processes, traces repeated claims to their origins and shows what changed since a previous review. A separate collector downloads public intelligence.
+
+The Rust CLI **1.6.1** runs offline on macOS and Linux. It does not discover equipment, monitor network traffic or issue device commands.
 
 [MIT licence](LICENSE) · [Release notes](RELEASE.md) · [Command inventory](COMMANDS.txt) · [Controlled deployment](TRUST.md) · [Security and recovery](SECURITY.md)
 

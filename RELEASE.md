@@ -1,4 +1,13 @@
-# IronTrace 1.6.0
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/horizontal-reversed.svg">
+  <img src="brand/horizontal-primary.svg" alt="IronTrace" width="155">
+</picture>
+
+# IronTrace 1.6.1
+
+The interactive menu, documentation and printable reports now use the Signal Beam logo. Both reports follow the screen colour scheme and print on white. Workspace formats and matching rules are unchanged.
+
+## IronTrace 1.6.0
 
 The new intel command combines snapshot changes, source support, operational context, evidence gaps and follow-up checks. Add an ICS catalogue to investigate historical campaign attributions and possible malware relevance. Use intel-html for a printable offline brief or append --json to intel for automation.
 

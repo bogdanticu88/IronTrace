@@ -641,13 +641,12 @@ impl Brief {
     ) -> Result<String> {
         use crate::handover::{esc, limit};
         use std::fmt::Write;
-        let mut html =
-            include_str!("handover.html").replace("Shift handover", "Intelligence brief");
+        let mut html = crate::handover::page("Intelligence brief");
         let comparison = baseline.map_or("No baseline".into(), |n| {
             format!("Compared with snapshot {n}")
         });
         let flag = |b| if b { "verified" } else { "unverified" };
-        write!(html,"<header><b>IronTrace</b><span>Snapshot {:04} &nbsp; / &nbsp; v{}</span></header>
+        write!(html,"<span>Snapshot {:04} &nbsp; / &nbsp; v{}</span></header>
          <main><small>Research &nbsp; / &nbsp; {comparison}</small><h1>Intelligence brief</h1>
          <p>{} assets &nbsp; · &nbsp; {} advisory records</p>
          <div class='trust'>Inventory {} &nbsp; / &nbsp; Report signatures {} &nbsp; / &nbsp; Checkpoint {}</div>",

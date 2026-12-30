@@ -6,6 +6,13 @@ use crate::{
 };
 use std::{fmt::Write, path::Path};
 
+pub fn page(title: &str) -> String {
+    let mut html = include_str!("handover.html").replace("Shift handover", title);
+    html.push_str("<header>");
+    html.push_str(include_str!("../brand/horizontal-primary.svg"));
+    html
+}
+
 pub fn esc(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -48,14 +55,14 @@ pub fn export(store: &Store, s: &Snapshot, args: &[String]) -> Result<()> {
     let findings = assess(&selected, &s.reports)?;
     let roots = lineage(&s.reports)?;
     let gaps = unmatched(&selected, &s.reports);
-    let mut html = String::from(include_str!("handover.html"));
+    let mut html = page("Shift handover");
     let scope = if args.len() > 1 {
         esc(&args[1..].join(" "))
     } else {
         "All equipment".into()
     };
     let flag = |v: bool| if v { "verified" } else { "unverified" };
-    write!(html,"<header><b>IronTrace</b><span>Snapshot {:04} &nbsp; / &nbsp; v{}</span></header>
+    write!(html,"<span>Snapshot {:04} &nbsp; / &nbsp; v{}</span></header>
     <main><small>Operations &nbsp; / &nbsp; Advisory review</small><h1>Shift handover</h1>
     <p>{scope} &nbsp; · &nbsp; {} assets in scope of {} total</p>
     <div class='trust'>Inventory {} &nbsp; / &nbsp; Report signatures {} &nbsp; / &nbsp; Checkpoint {}</div><nav>",

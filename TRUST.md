@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/horizontal-reversed.svg">
+  <img src="brand/horizontal-primary.svg" alt="IronTrace" width="155">
+</picture>
+
 # Controlled deployment
 
 Use the demo to learn the commands. For site work, keep a separate approved workspace per site. This procedure assumes a trusted analyst host, a controlled launch environment and independent approval of inputs. Use only a copy of the inventory. No field device access is required.

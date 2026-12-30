@@ -13,7 +13,8 @@ if [ -e "$out" ]; then echo "Archive already exists" >&2; exit 1; fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 root=$stage/$name
-mkdir -p "$root/bin" "$root/examples"
+mkdir -p "$root/bin" "$root/examples" "$root/brand"
+cp brand/horizontal-primary.svg brand/horizontal-reversed.svg "$root/brand/"
 cp target/release/irontrace target/release/irontrace-collect "$root/bin/"
 cp README.md SECURITY.md TRUST.md RELEASE.md LICENSE COMMANDS.txt "$root/"
 cp examples/assets.csv examples/reports.csv examples/minimal.csv examples/expected.csv examples/ics.json examples/single.json examples/advisory.json "$root/examples/"
@@ -37,7 +38,7 @@ if [ "$platform" = macOS ]; then
         codesign --verify --strict "$binary"
     done
 fi
-shasum -a 256 bin/* Start.command README.md SECURITY.md TRUST.md RELEASE.md LICENSE COMMANDS.txt examples/* > SHA256SUMS
+shasum -a 256 bin/* Start.command README.md SECURITY.md TRUST.md RELEASE.md LICENSE COMMANDS.txt examples/* brand/* > SHA256SUMS
 cd ..
 zip -Xqr "$stage/release.zip" "$name"
 mkdir test
